@@ -12,6 +12,10 @@
 
 #include "raylib.h"
 
+#if defined(PLATFORM_WEB)
+#include <emscripten/emscripten.h>
+#endif
+
 #include "../core/engine.h"
 #include "../core/save.h"
 #include "cellgrid.h"
@@ -949,29 +953,108 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 
 // ============================================================================
 
-int runApp(int argc, char **argv) {
-	Ui ui;
+// The browser drives frames through a callback rather than a while loop, so
+// everything the loop touches lives here instead of on runApp's stack.
+struct AppRuntime {
+	Ui          ui;
+	Font        font;
 	std::string screenshot, script;
-	int  frameLimit = 0;
-	bool scripted = false;
-	bool report = false;   // print where the run ended up; used to vet scripts
+	size_t      scriptPos    = 0;
+	int         frameLimit   = 0;
+	int         frame        = 0;
+	bool        scripted     = false;
+	bool        report       = false;
+	bool        quit         = false;
+	bool        savedThisRun = false;
+};
+
+static AppRuntime *gApp = nullptr;
+
+static void frameStep() {
+	AppRuntime &A = *gApp;
+	Ui &ui = A.ui;
+
+	const float dt = A.scripted ? (1.0f / 60.0f) : GetFrameTime();
+	ui.blink_ = std::fmod(ui.blink_ + dt, 1.0f);
+	if (ui.game.phase() == PHASE_BOOT) ui.bootTime_ += dt;
+	ui.advanceReveal(dt);
+	if (ui.shake_ > 0.0f) ui.shake_ = std::max(0.0f, ui.shake_ - dt * 26.0f);
+
+	if (!A.scripted || (A.frame % 2 == 0)) {
+		Keys k = gatherKeys(A.script, A.scriptPos, A.scripted);
+		handleInput(ui, k, A.quit);
+	}
+
+	if (ui.game.runOver() && !A.savedThisRun) {
+		ui.finishRunIntoSave();
+		A.savedThisRun = true;
+	}
+	if (!ui.game.runOver()) A.savedThisRun = false;
+
+	float sx = 0.0f, sy = 0.0f;
+	if (ui.shake_ > 0.0f) {
+		sx = static_cast<float>((GetRandomValue(-100, 100) / 100.0f) * ui.shake_);
+		sy = static_cast<float>((GetRandomValue(-100, 100) / 100.0f) * ui.shake_);
+	}
+
+	compose(ui);
+	BeginDrawing();
+	blit(ui, A.font, sx, sy);
+	EndDrawing();
+
+	A.frame++;
+	if (A.frameLimit && A.frame >= A.frameLimit) {
+		if (!A.screenshot.empty()) TakeScreenshot(A.screenshot.c_str());
+		A.quit = true;
+	}
+}
+
+// DejaVu Sans Mono is the reference face, but any monospace with box-drawing
+// glyphs will do.  Tried in order so a local build works without setup.
+static Font loadTerminalFont(const std::vector<int> &cps) {
+	static const char *kPaths[] = {
+#if defined(PLATFORM_WEB)
+		"font.ttf",
+#endif
+		"assets/DejaVuSansMono.ttf",
+		"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+		"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+		"/Library/Fonts/DejaVuSansMono.ttf",
+		"/System/Library/Fonts/Menlo.ttc",
+		"C:/Windows/Fonts/consola.ttf",
+	};
+	for (size_t i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); ++i) {
+		Font f = LoadFontEx(kPaths[i], FONTSIZE,
+		                    const_cast<int *>(cps.data()), static_cast<int>(cps.size()));
+		if (f.texture.id != 0) return f;
+	}
+	return GetFontDefault();
+}
+
+int runApp(int argc, char **argv) {
+	static AppRuntime app;
+	gApp = &app;
+	Ui &ui = app.ui;
 
 	for (int i = 1; i < argc; ++i) {
 		const std::string a = argv[i];
 		if      (a == "--seed"       && i + 1 < argc) ui.seed = std::strtoull(argv[++i], nullptr, 10);
 		else if (a == "--user"       && i + 1 < argc) { ui.loginBuf = argv[++i];
 		                                                ui.onPassword = true; }
-		else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
-		else if (a == "--frames"     && i + 1 < argc) frameLimit = std::atoi(argv[++i]);
-		else if (a == "--script"     && i + 1 < argc) { script = argv[++i]; scripted = true;
+		else if (a == "--screenshot" && i + 1 < argc) app.screenshot = argv[++i];
+		else if (a == "--frames"     && i + 1 < argc) app.frameLimit = std::atoi(argv[++i]);
+		else if (a == "--script"     && i + 1 < argc) { app.script = argv[++i];
+		                                                app.scripted = true;
 		                                                ui.reducedMotion = true; }
 		else if (a == "--deadline"   && i + 1 < argc) ui.cfg.milestoneDeadline = std::atoi(argv[++i]);
 		else if (a == "--reduced-motion")             ui.reducedMotion = true;
-		else if (a == "--report")                     report = true;
+		else if (a == "--report")                     app.report = true;
 	}
 
 	SetTraceLogLevel(LOG_ERROR);
+#if !defined(PLATFORM_WEB)
 	SetConfigFlags(FLAG_WINDOW_HIGHDPI);
+#endif
 	InitWindow(COLS * CELLW, ROWS * CELLH, "codam :: milestone 1");
 	SetTargetFPS(60);
 	SetExitKey(0);
@@ -985,57 +1068,19 @@ int runApp(int argc, char **argv) {
 	for (int c = 0x2580; c <= 0x259F; ++c) cps.push_back(c);
 	for (int c = 0x25A0; c <= 0x25CF; ++c) cps.push_back(c);
 	cps.push_back(0x2014);
-	Font font = LoadFontEx("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-	                       FONTSIZE, cps.data(), static_cast<int>(cps.size()));
-	if (font.texture.id == 0) font = GetFontDefault();
-	SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+	app.font = loadTerminalFont(cps);
+	SetTextureFilter(app.font.texture, TEXTURE_FILTER_BILINEAR);
 
 	loadSave(ui.loginBuf.empty() ? "student" : ui.loginBuf, ui.rec);
 
-	size_t scriptPos = 0;
-	int    frame = 0;
-	bool   quit = false;
-	bool   savedThisRun = false;
+#if defined(PLATFORM_WEB)
+	emscripten_set_main_loop(frameStep, 0, 1);
+#else
+	while (!WindowShouldClose() && !app.quit) frameStep();
 
-	while (!WindowShouldClose() && !quit) {
-		const float dt = scripted ? (1.0f / 60.0f) : GetFrameTime();
-		ui.blink_ = std::fmod(ui.blink_ + dt, 1.0f);
-		if (ui.game.phase() == PHASE_BOOT) ui.bootTime_ += dt;
-		ui.advanceReveal(dt);
-		if (ui.shake_ > 0.0f) ui.shake_ = std::max(0.0f, ui.shake_ - dt * 26.0f);
-
-		if (!scripted || (frame % 2 == 0)) {
-			Keys k = gatherKeys(script, scriptPos, scripted);
-			handleInput(ui, k, quit);
-		}
-
-		if (ui.game.runOver() && !savedThisRun) {
-			ui.finishRunIntoSave();
-			savedThisRun = true;
-		}
-		if (!ui.game.runOver()) savedThisRun = false;
-
-		float sx = 0.0f, sy = 0.0f;
-		if (ui.shake_ > 0.0f) {
-			sx = static_cast<float>((GetRandomValue(-100, 100) / 100.0f) * ui.shake_);
-			sy = static_cast<float>((GetRandomValue(-100, 100) / 100.0f) * ui.shake_);
-		}
-
-		compose(ui);
-		BeginDrawing();
-		blit(ui, font, sx, sy);
-		EndDrawing();
-
-		frame++;
-		if (frameLimit && frame >= frameLimit) {
-			if (!screenshot.empty()) TakeScreenshot(screenshot.c_str());
-			break;
-		}
-	}
-
-	UnloadFont(font);
+	UnloadFont(app.font);
 	CloseWindow();
-	if (report) {
+	if (app.report) {
 		static const char *kPhase[] = {"login", "boot", "milestone", "select",
 		                               "encounter", "upgrade", "summary", "blackhole"};
 		std::printf("phase=%s day=%d cleared=%d days=%d perfect=%d grade=%d\n",
@@ -1043,6 +1088,7 @@ int runApp(int argc, char **argv) {
 		            ui.game.record().cleared ? 1 : 0, ui.game.record().days,
 		            ui.game.record().perfectDays, ui.game.record().bestGrade);
 	}
+#endif
 	return 0;
 }
 

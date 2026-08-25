@@ -3,3 +3,4 @@ codam-sim
 saves/
 *.png
 *.o
+build/

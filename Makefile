@@ -1,6 +1,7 @@
 # One build command, as the brief asks.
 #   make        -> the game
 #   make sim    -> the headless simulation harness (spec 12)
+#   make web    -> a single self-contained HTML page you can open in a browser
 #   make all
 
 CXX      ?= g++
@@ -21,7 +22,35 @@ codam-sim: $(CORE) $(SIMSRC)
 
 sim: codam-sim
 
+# --- Web build ---------------------------------------------------------------
+# Needs emscripten >= 3.1.7x (the GLFW port shipped with older ones is missing
+# symbols raylib 5.5 needs, and the link fails at runtime rather than at build
+# time) plus a copy of raylib compiled for web:
+#
+#   git clone --depth 1 -b 5.5 https://github.com/raysan5/raylib
+#   cd raylib/src && emmake make PLATFORM=PLATFORM_WEB
+#   make web RAYLIB_WEB_SRC=/path/to/raylib/src
+#
+# The font is embedded, so build/web/codam.html is fully self-contained: open it
+# straight from disk or drop it on any static host.
+RAYLIB_WEB_SRC ?= ../raylib/src
+EMFLAGS := -sUSE_GLFW=3 -sASYNCIFY -sALLOW_MEMORY_GROWTH=1 \
+           -sINITIAL_MEMORY=67108864 -sSINGLE_FILE=1
+
+web: build/web/codam.html
+
+build/web/codam.js: $(CORE) $(UI)
+	@mkdir -p build/web
+	emcc -std=c++17 -O2 -DPLATFORM_WEB $^ \
+	  -I$(RAYLIB_WEB_SRC) -L$(RAYLIB_WEB_SRC) -lraylib $(EMFLAGS) \
+	  --embed-file assets/DejaVuSansMono.ttf@font.ttf -o $@
+
+build/web/codam.html: build/web/codam.js web/shell.html
+	python3 tools/bundle_web.py web/shell.html build/web/codam.js $@
+	@echo "open $@ in a browser"
+
 clean:
 	rm -f codam codam-sim
+	rm -rf build
 
-.PHONY: all sim clean
+.PHONY: all sim web clean

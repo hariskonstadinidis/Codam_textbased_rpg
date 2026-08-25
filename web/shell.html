@@ -1,0 +1,192 @@
+<title>Codam Milestone 1</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+  :root{
+    --void:#04070a; --case:#0d1210; --case-hi:#18211d;
+    --phosphor:#5cc868; --phosphor-hi:#beffc4; --ghost:#2e5636;
+    --amber:#ffb030;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--void); color:var(--phosphor);
+    font-family:var(--mono); font-size:14px; line-height:1.6;
+    display:flex; flex-direction:column; align-items:center;
+    gap:28px; padding:32px 20px 64px;
+    background-image:radial-gradient(ellipse 80% 60% at 50% 0%,#0a1410 0%,var(--void) 70%);
+  }
+  header{text-align:center; display:flex; flex-direction:column; gap:8px; max-width:60ch}
+  h1{
+    font-size:clamp(20px,4vw,30px); font-weight:700; margin:0; color:var(--phosphor-hi);
+    letter-spacing:.14em; text-transform:uppercase; text-wrap:balance;
+  }
+  .tag{color:var(--ghost); font-size:13px; text-wrap:balance}
+  .tag em{color:var(--phosphor); font-style:normal}
+
+  /* the monitor */
+  .case{
+    width:100%; max-width:1320px; background:var(--case);
+    border:1px solid var(--case-hi); border-radius:14px;
+    padding:16px 16px 0; box-shadow:0 40px 90px -30px #000, 0 0 0 1px #000 inset;
+    display:flex; flex-direction:column;
+  }
+  .screen{position:relative; border-radius:6px; overflow:hidden; background:#050b06; line-height:0}
+  canvas{
+    display:block!important; width:100%!important; height:auto!important;
+    aspect-ratio:1248/792; background:#050b06; outline:none;
+  }
+  /* CRT treatment continued past the canvas edge */
+  .screen::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:
+      repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px),
+      radial-gradient(ellipse 92% 88% at 50% 50%,transparent 55%,rgba(0,0,0,.55) 100%);
+  }
+  .chin{display:flex; align-items:center; gap:10px; padding:11px 4px 13px; color:var(--ghost); font-size:11px; letter-spacing:.16em; text-transform:uppercase}
+  .led{width:7px; height:7px; border-radius:50%; background:var(--phosphor); box-shadow:0 0 8px var(--phosphor); animation:pulse 3.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+  .chin .right{margin-left:auto}
+
+  /* start overlay */
+  .start{
+    position:absolute; inset:0; z-index:2; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:10px; cursor:pointer;
+    background:rgba(4,8,5,.86); color:var(--phosphor-hi); line-height:1.6;
+    letter-spacing:.1em; text-transform:uppercase; font-size:13px; border:0; font-family:inherit;
+  }
+  .start small{text-transform:none; letter-spacing:0; color:var(--ghost); font-size:12px}
+  .start[hidden]{display:none}
+
+  /* controls */
+  .legend{display:flex; flex-wrap:wrap; gap:10px 22px; justify-content:center; max-width:1000px; color:var(--ghost); font-size:12.5px}
+  .legend span{display:flex; align-items:center; gap:7px}
+  kbd{
+    font-family:inherit; font-size:11px; font-weight:500; color:var(--phosphor-hi);
+    background:var(--case-hi); border:1px solid #24312b; border-bottom-width:2px;
+    border-radius:4px; padding:2px 7px; letter-spacing:.04em;
+  }
+  .pad{display:none; flex-wrap:wrap; gap:8px; justify-content:center; max-width:640px}
+  .pad button{
+    font-family:inherit; font-size:12px; font-weight:500; color:var(--phosphor-hi);
+    background:var(--case); border:1px solid #24312b; border-radius:6px;
+    padding:11px 15px; cursor:pointer; min-width:52px;
+  }
+  .pad button:active{background:var(--case-hi)}
+  @media (pointer:coarse){ .pad{display:flex} }
+
+  .note{max-width:66ch; color:var(--ghost); font-size:12.5px; text-align:center}
+  .note b{color:var(--phosphor); font-weight:500}
+  .note .amber{color:var(--amber)}
+  a{color:var(--phosphor)}
+  :focus-visible{outline:2px solid var(--phosphor); outline-offset:3px}
+  @media (prefers-reduced-motion:reduce){ .led{animation:none} }
+</style>
+
+<header>
+  <h1>Codam Milestone 1</h1>
+  <p class="tag">You fight your projects with debugging commands, and <em>your deadline is your health bar</em>.</p>
+</header>
+
+<div class="case">
+  <div class="screen">
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <button class="start" id="start">
+      Click to boot
+      <small>Loading the terminal&hellip;</small>
+    </button>
+  </div>
+  <div class="chin">
+    <span class="led" aria-hidden="true"></span>
+    <span>codam&nbsp;crt&nbsp;/&nbsp;milestone&nbsp;1</span>
+    <span class="right">11 days</span>
+  </div>
+</div>
+
+<div class="legend">
+  <span><kbd>type</kbd> your intra login, then <kbd>Enter</kbd></span>
+  <span><kbd>1</kbd><kbd>2</kbd> aim at a bug</span>
+  <span><kbd>V</kbd> valgrind</span>
+  <span><kbd>G</kbd> gdb</span>
+  <span><kbd>S</kbd> strace</span>
+  <span><kbd>E</kbd> evaluate</span>
+  <span><kbd>Space</kbd> skip typing</span>
+  <span><kbd>M</kbd> reduce motion</span>
+  <span><kbd>R</kbd> run again</span>
+</div>
+
+<div class="pad" id="pad"></div>
+
+<p class="note">
+  Every project hides two bugs and shows you the symptoms. Read them, run the command
+  that finds that kind of bug, pass the evaluation. Every command costs one day &mdash;
+  miss the deadline and you get <b class="amber">BLACKHOLED</b>, with your own login on
+  the screen. <b>You don't need to know what valgrind is:</b> symptoms are written in the
+  same everyday words as the buttons, and a command that finds nothing tells you what it
+  ruled out.
+</p>
+
+<script>
+  var canvasEl = document.getElementById('canvas');
+  var Module = {
+    canvas: canvasEl,
+    print: function (t) { console.log(t); },
+    printErr: function (t) { console.warn(t); },
+    onRuntimeInitialized: function () {
+      var s = document.getElementById('start');
+      s.firstChild.nodeValue = 'Click to boot';
+      s.querySelector('small').textContent = 'Then type a name and press Enter.';
+    }
+  };
+
+  document.getElementById('start').addEventListener('click', function () {
+    this.hidden = true;
+    canvasEl.focus();
+  });
+  canvasEl.addEventListener('mousedown', function () { canvasEl.focus(); });
+
+  // Keep the page still while the game owns the keyboard.
+  window.addEventListener('keydown', function (e) {
+    if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) >= 0) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  // Touch controls: hold each key long enough for a frame to see it.
+  var PAD = [['1','1'],['2','2'],['V','v'],['G','g'],['S','s'],['E','e'],
+             ['Enter','Enter'],['Space',' '],['R','r']];
+  var pad = document.getElementById('pad');
+  PAD.forEach(function (p) {
+    var b = document.createElement('button');
+    b.textContent = p[0];
+    b.addEventListener('click', function () { tapKey(p[1]); });
+    pad.appendChild(b);
+  });
+
+  function tapKey(key) {
+    canvasEl.focus();
+    var code, keyCode;
+    if (key === 'Enter')      { code = 'Enter';  keyCode = 13; }
+    else if (key === ' ')     { code = 'Space';  keyCode = 32; }
+    else if (key >= '0' && key <= '9') { code = 'Digit' + key; keyCode = key.charCodeAt(0); }
+    else                      { code = 'Key' + key.toUpperCase(); keyCode = key.toUpperCase().charCodeAt(0); }
+    var opts = { key: key, code: code, keyCode: keyCode, which: keyCode,
+                 charCode: 0, bubbles: true, cancelable: true };
+    [document, canvasEl].forEach(function (t) {
+      t.dispatchEvent(new KeyboardEvent('keydown', opts));
+    });
+    if (key !== 'Enter') {
+      var c = key.charCodeAt(0);
+      var ko = { key: key, code: code, keyCode: c, which: c, charCode: c,
+                 bubbles: true, cancelable: true };
+      [document, canvasEl].forEach(function (t) {
+        t.dispatchEvent(new KeyboardEvent('keypress', ko));
+      });
+    }
+    setTimeout(function () {
+      [document, canvasEl].forEach(function (t) {
+        t.dispatchEvent(new KeyboardEvent('keyup', opts));
+      });
+    }, 130);
+  }
+</script>
+<script>/*__GAME_JS__*/</script>
