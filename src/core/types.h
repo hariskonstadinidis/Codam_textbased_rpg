@@ -1,0 +1,163 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "tunables.h"
+
+namespace codam {
+
+// ============================================================================
+//  Flat structs, no inheritance, no templates.  (spec 10)
+// ============================================================================
+
+enum Category { CAT_MEM = 0, CAT_RUN = 1, CAT_SYS = 2, CAT_COUNT = 3 };
+
+// Tools map one-to-one onto categories.  Kept as its own name because the
+// player thinks in commands, not in categories.
+enum Tool { TOOL_VALGRIND = 0, TOOL_GDB = 1, TOOL_STRACE = 2, TOOL_COUNT = 3 };
+
+inline Category toolCategory(int tool) { return static_cast<Category>(tool); }
+
+const char *categoryTag(int c);    // "[MEM]"
+const char *categoryGlyph(int c);  // a distinct shape, so colour is never alone
+const char *categoryName(int c);   // "Memory"
+const char *toolCommand(int t);    // "valgrind"
+const char *toolLabel(int t);      // "Check memory"
+const char *toolTooltip(int t);    // one plain-language line for a non-programmer
+
+// --- Content -----------------------------------------------------------------
+
+// A project's output style is its character.  (spec 6)
+enum Voice { VOICE_LIBFT, VOICE_GNL, VOICE_PRINTF, VOICE_B2BR };
+
+// How much the symptom line gives away, and to whom.  This is the entire
+// mechanism behind "knowledge saves days; it is never required" (spec 5) and
+// behind "the floor must not be memorizable" (spec 8).
+enum Readability {
+	// The symptom names its domain in everyday words, using the same
+	// vocabulary as the command button.  Anyone who can read English maps it.
+	READ_PLAIN,
+	// A programmer recognises it on sight; everyone else has to test for it.
+	// This is where the soft advantage lives, and the only place it lives.
+	READ_TECHNICAL,
+	// Honestly consistent with two categories.  Even a good programmer is
+	// down to a coin flip, or a day spent proving it.
+	READ_AMBIGUOUS
+};
+
+struct BugDefinition {
+	const char *id;
+	Category    category;
+	Readability readability;
+	// For READ_AMBIGUOUS: the other category the symptom genuinely fits.
+	// Equal to category otherwise.
+	Category    decoy;
+	// A bug that gets worse if you leave it: at the end of any turn you spend
+	// elsewhere, it needs one more unit of progress.  This is the telegraph
+	// from spec 4, and it is the only thing that makes the order you fix bugs
+	// in matter at all -- see TUNING.md, iteration 3.
+	bool        escalates;
+	const char *symptom;   // one visible line, plain language
+	const char *onHit;     // authentic output when the right tool lands
+	const char *onFix;     // the line printed when it dies
+};
+
+struct ProjectDefinition {
+	const char *id;
+	const char *name;
+	const char *tagline;
+	Voice       voice;
+	const int  *bugPool;
+	int         bugPoolSize;
+	bool        toolDisabled[TOOL_COUNT]; // Born2beroot has no code to debug
+	const char *evalPass;
+	const char *evalFullClear;
+	const char *evalFail;
+};
+
+struct ToolDefinition {
+	const char *command;
+	const char *label;
+	const char *tooltip;
+};
+
+// --- Runtime state -----------------------------------------------------------
+
+struct BugState {
+	int  def       = 0;      // index into the bug table
+	int  progress  = 0;
+	int  extra     = 0;      // extra progress this bug has grown to need
+	bool fixed     = false;
+	bool revealed  = false;  // player knows the category for certain
+	bool ruledOut[CAT_COUNT] = {false, false, false};
+};
+
+struct EncounterState {
+	int      project       = -1;
+	BugState bugs[4];
+	int      bugCount      = 0;
+	int      commandsRun   = 0;   // zero when EVALUATE is pressed => the -42 gag
+	int      wrongCommands = 0;   // zero at pass => 125/125
+	int      daysSpent     = 0;
+	bool     passed        = false;
+	int      grade         = 0;
+	bool     cheated       = false;
+};
+
+struct PlayerStats {
+	int level[CAT_COUNT] = {1, 1, 1};
+};
+
+// What a run looks like once it is over -- also what the save file records.
+struct RunRecord {
+	bool        cleared      = false;
+	bool        blackholed   = false;
+	int         days         = 0;
+	int         perfectDays  = 0;
+	int         bestGrade    = 0;
+	bool        cheatSeen    = false;
+	int         daysPerProject[8]     = {0};
+	int         perfectPerProject[8]  = {0};
+	int         gradePerProject[8]    = {0};
+	int         projectOrder[8]       = {0};
+	int         projectsDone          = 0;
+};
+
+enum Phase {
+	PHASE_LOGIN,
+	PHASE_BOOT,
+	PHASE_MILESTONE_START,
+	PHASE_PROJECT_SELECT,
+	PHASE_ENCOUNTER,
+	PHASE_UPGRADE,
+	PHASE_RUN_SUMMARY,
+	PHASE_BLACKHOLE
+};
+
+enum Style { ST_DIM = 0, ST_NORMAL = 1, ST_BRIGHT = 2, ST_ACCENT = 3 };
+
+struct LogLine {
+	std::string text;
+	Style       style = ST_NORMAL;
+};
+
+// --- Actions -----------------------------------------------------------------
+
+enum ActionKind {
+	ACT_SELECT_PROJECT,
+	ACT_COMMAND,     // tool + bug
+	ACT_EVALUATE,
+	ACT_UPGRADE      // skill
+};
+
+struct Action {
+	ActionKind kind  = ACT_EVALUATE;
+	int        tool  = 0;
+	int        bug   = 0;
+	int        project = 0;
+	int        skill = 0;
+};
+
+} // namespace codam

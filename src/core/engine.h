@@ -1,0 +1,106 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "content.h"
+#include "rng.h"
+#include "types.h"
+
+namespace codam {
+
+// ============================================================================
+//  The whole game, with no idea that a screen exists.
+//  The raylib layer reads state and pushes Actions.  So does the headless
+//  simulation harness.  They must never diverge. (spec 12)
+// ============================================================================
+
+class Game {
+public:
+	void startRun(const std::string &user, uint64_t seed, const Config &cfg);
+
+	// --- inspection ------------------------------------------------------
+	Phase              phase()      const { return phase_; }
+	int                day()        const { return day_; }
+	int                deadline()   const { return cfg_.milestoneDeadline; }
+	int                daysLeft()   const { return cfg_.milestoneDeadline - day_; }
+	const Config      &config()     const { return cfg_; }
+	const PlayerStats &stats()      const { return stats_; }
+	const std::string &user()       const { return user_; }
+	int                startingSkill() const { return startingSkill_; }
+	const EncounterState &encounter() const { return enc_; }
+	const RunRecord   &record()     const { return record_; }
+	int  upgradesLeft()             const { return cfg_.upgradesOffered - upgradesGiven_; }
+	const std::vector<int> &projectsRemaining() const { return remaining_; }
+	bool runOver() const { return phase_ == PHASE_RUN_SUMMARY || phase_ == PHASE_BLACKHOLE; }
+
+	// Progress one command of the given category would deal right now.
+	int  progressFor(int category) const;
+	// Cheapest possible day count for this project given the levels held now.
+	int  idealDaysFor(int project, const PlayerStats &st) const;
+	// Cheapest total for the projects in `mask`, playing order and upgrades
+	// optimally with full knowledge.  The harness uses this to ask whether a
+	// decision the player is offered actually matters.
+	int  bestLine(PlayerStats st, unsigned mask, int upgradesLeft) const;
+	// The best line for the whole run, computed at run start.  The number the
+	// summary screen holds the player against.
+	int  perfectDays() const { return record_.perfectDays; }
+	int  drawnBug(int project, int slot) const { return drawn_[project][slot]; }
+
+	// --- driving ---------------------------------------------------------
+	std::vector<Action> legalActions() const;
+	bool apply(const Action &a);
+	void dismissBoot();      // PHASE_BOOT -> PHASE_MILESTONE_START
+	void beginMilestone();   // PHASE_MILESTONE_START -> PHASE_PROJECT_SELECT
+
+	// --- output ----------------------------------------------------------
+	const std::vector<LogLine> &log() const { return log_; }
+	void clearLog() { log_.clear(); }
+	// Index of the first line produced by the most recent action, so the UI
+	// can typewriter-reveal only what is new.
+	size_t lastActionStart() const { return lastActionStart_; }
+
+private:
+	void  emit(const std::string &text, Style s = ST_NORMAL);
+	void  emitBlock(const char *multiline, Style s = ST_NORMAL);
+	void  emitRule();
+
+	void  openEncounter(int project);
+	void  applyLv3Passive();
+	void  doCommand(int tool, int bug);
+	void  escalateOthers(int spared);
+	int   needOf(const BugState &b) const;
+	int   searchIdeal(int n0, int n1, int e0, int e1, const int gain[2],
+	                  const bool esc[2], int *memo) const;
+	void  doEvaluate();
+	void  doUpgrade(int skill);
+	void  passProject();
+	void  deduceCategories(BugState &b);
+	bool  boardClear() const;
+	bool  canStillFinish() const;
+	void  checkDeadline();
+	void  blackhole();
+	void  finishRun();
+	void  computePerfectLine();
+	std::string named(const char *fmt) const;
+
+	Config           cfg_;
+	Rng              rng_;
+	uint64_t         seed_          = 0;
+	std::string      user_          = "student";
+	Phase            phase_         = PHASE_LOGIN;
+	int              day_           = 0;
+	PlayerStats      stats_;
+	int              startingSkill_ = 0;
+	int              upgradesGiven_ = 0;
+	std::vector<int> remaining_;
+	EncounterState   enc_;
+	RunRecord        record_;
+	std::vector<LogLine> log_;
+	size_t           lastActionStart_ = 0;
+	int              drawn_[8][4] = {{0}};   // bugs per project, fixed at run start
+	int              cheatShown_   = 0;
+	int              missVariant_  = 0;
+};
+
+} // namespace codam

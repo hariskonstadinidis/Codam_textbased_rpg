@@ -1,0 +1,50 @@
+#pragma once
+
+// ============================================================================
+//  EVERY BALANCE NUMBER IN THE GAME LIVES HERE.  (spec 10: "Tunables in one place")
+//  Nothing outside this struct may invent a constant that affects play.
+//  The simulation harness sweeps these; the game ships with the defaults.
+// ============================================================================
+
+namespace codam {
+
+struct Config {
+	// --- The deadline (spec 3) -------------------------------------------
+	// A property of the milestone, not of the game, so milestone 2 needs no
+	// new plumbing.  We ship milestone 1 only.
+	int  milestoneDeadline   = 11;  // days available before the black hole
+	                                // 9 was too tight: it made a perfect run
+	                                // impossible on some boards. See TUNING.md.
+
+	// --- The board (spec 4) ----------------------------------------------
+	int  bugsPerBoard        = 2;   // spec 14 q2: is 2 right, or 3?
+	int  progressToFix       = 2;   // a bug dies at this much progress
+	// Telegraphs (spec 4, spec 14 q5).  An escalating bug you spend a turn
+	// away from needs one more unit of progress, up to this many extra.
+	// Set to 0 to play the game without telegraphs at all.
+	bool telegraphs          = true;
+	int  escalationCap       = 2;
+
+	// --- Skills (spec 5) -------------------------------------------------
+	int  maxLevel            = 3;
+	int  progressAtLv1       = 1;   // two hits to kill a bug
+	int  progressAtLv2       = 2;   // one hit to kill a bug -- the payoff
+	bool lv3RevealsCategory  = true; // spec 14 q3: does the passive trivialise?
+	int  upgradesOffered     = 2;   // after project 1 and 2; the 3rd is dead
+
+	// --- Day costs (spec 3: "every action costs exactly 1 day") ----------
+	int  commandCost         = 1;
+	int  evalCostOnFail      = 1;   // the evaluator sends you away, you lose a day
+	int  evalCostOnPass      = 0;   // you walk out; the day was the work, not the eval
+	int  cheatEvalCost       = 0;   // the -42 gag must never be able to blackhole you
+
+	// --- Grades (spec 4) -------------------------------------------------
+	int  gradePass           = 100;
+	int  gradeFullClear      = 125; // earned by clearing with zero wrong commands
+	int  gradeCheat          = -42; // the gag
+
+	// --- Content ---------------------------------------------------------
+	int  projectsInMilestone = 3;
+};
+
+} // namespace codam

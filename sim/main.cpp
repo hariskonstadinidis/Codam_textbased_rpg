@@ -1,0 +1,649 @@
+// ============================================================================
+//  Headless simulation harness.  (spec 12, steps 1 and 2)
+//
+//  Plays thousands of runs with scripted strategies and reports the numbers
+//  that tell us whether this is a game or a quiz.  Every design claim in
+//  TUNING.md has to come out of here, not out of an argument.
+// ============================================================================
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../src/core/engine.h"
+#include "solver.h"
+
+using namespace codam;
+
+// ---------------------------------------------------------------------------
+//  What a player believes about a bug right now.
+// ---------------------------------------------------------------------------
+
+struct Prior { double p[CAT_COUNT]; };
+
+// readsSymptoms models the soft advantage (spec 5): a programmer reads a clean
+// symptom and knows the category; on a deliberately ambiguous one even they
+// are down to two candidates.  Everyone else starts from "could be anything".
+static Prior priorFor(const Game &g, int bugIdx, bool readsSymptoms) {
+	const BugState &b = g.encounter().bugs[bugIdx];
+	const BugDefinition &bd = bugDef(b.def);
+	Prior pr;
+	if (b.revealed) {
+		for (int c = 0; c < CAT_COUNT; ++c) pr.p[c] = (c == bd.category) ? 1.0 : 0.0;
+		return pr;
+	}
+	for (int c = 0; c < CAT_COUNT; ++c) pr.p[c] = 0.0;
+	if (bd.readability == READ_PLAIN) {
+		// Everyone reads these.  The symptom and the button share a vocabulary.
+		pr.p[bd.category] = 1.0;
+	} else if (bd.readability == READ_TECHNICAL) {
+		if (readsSymptoms) pr.p[bd.category] = 1.0;
+		else for (int c = 0; c < CAT_COUNT; ++c) pr.p[c] = 1.0 / CAT_COUNT;
+	} else { // READ_AMBIGUOUS
+		if (readsSymptoms) {
+			pr.p[bd.category] = 0.5;
+			pr.p[bd.decoy]    = 0.5;
+		} else {
+			for (int c = 0; c < CAT_COUNT; ++c) pr.p[c] = 1.0 / CAT_COUNT;
+		}
+	}
+	double sum = 0.0;
+	for (int c = 0; c < CAT_COUNT; ++c) {
+		if (b.ruledOut[c]) pr.p[c] = 0.0;
+		sum += pr.p[c];
+	}
+	if (sum <= 0.0) { for (int c = 0; c < CAT_COUNT; ++c) pr.p[c] = 1.0 / CAT_COUNT; sum = 1.0; }
+	for (int c = 0; c < CAT_COUNT; ++c) pr.p[c] /= sum;
+	return pr;
+}
+
+static double entropy(const Prior &pr) {
+	double h = 0.0;
+	for (int c = 0; c < CAT_COUNT; ++c)
+		if (pr.p[c] > 0.0) h -= pr.p[c] * std::log2(pr.p[c]);
+	return h;
+}
+
+// Expected progress, capped at what the bug still needs -- overkill is waste.
+static double actionValue(const Game &g, int bugIdx, int tool, const Prior &pr) {
+	const BugState &b = g.encounter().bugs[bugIdx];
+	const int need = g.config().progressToFix - b.progress;
+	const int gain = std::min(g.progressFor(toolCategory(tool)), need);
+	double v = pr.p[toolCategory(tool)] * gain;
+	if (gain >= need) v += 0.01 * pr.p[toolCategory(tool)]; // closing beats chipping
+	return v;
+}
+
+// How much the turn teaches you, whether or not it lands.
+static double actionInfo(const Game &g, int bugIdx, int tool, const Prior &pr) {
+	(void)g;
+	const int c = toolCategory(tool);
+	const double hit = pr.p[c];
+	if (hit >= 0.999 || hit <= 0.001) return 0.0;
+	Prior miss = pr;
+	miss.p[c] = 0.0;
+	double s = 0.0;
+	for (int k = 0; k < CAT_COUNT; ++k) s += miss.p[k];
+	for (int k = 0; k < CAT_COUNT; ++k) miss.p[k] /= s;
+	return entropy(pr) - (1.0 - hit) * entropy(miss);
+}
+
+// ---------------------------------------------------------------------------
+//  Per-turn decision quality.  (spec 12: "if most turns have one obvious move,
+//  the game is a quiz, not an RPG")
+// ---------------------------------------------------------------------------
+
+// A turn is measured by regret: how many days the best button saves over the
+// next-best one.  Big margin -> one right answer, the turn is a quiz.  Zero
+// margin -> the buttons are interchangeable, the turn is a coin flip.  A small
+// nonzero margin is the only thing that is actually a decision.
+struct TurnClass {
+	double margin;
+	int    tiedAtBest;
+	bool   tie;      // several buttons are exactly equally good
+	bool   close;    // a real decision: cheap to get wrong, not free
+	bool   obvious;  // one button is clearly right
+};
+
+static const double kCloseBand = 0.35; // days
+
+static TurnClass measureTurn(const Game &g, bool readsSymptoms) {
+	SolverSetup setup = setupFor(g, readsSymptoms);
+	EncounterSolver solver(setup);
+	const EncounterState &e = g.encounter();
+	std::vector<ActionValue> av;
+	solver.actions(setup.need[0], setup.need[1], setup.escalated[0], setup.escalated[1],
+	               maskOf(e.bugs[0]), maskOf(e.bugs[1]), av);
+
+	TurnClass tc = {0.0, 0, false, false, false};
+	if (av.empty()) return tc;
+	double best = 1e18, second = 1e18;
+	for (size_t i = 0; i < av.size(); ++i) best = std::min(best, av[i].days);
+	for (size_t i = 0; i < av.size(); ++i) {
+		if (av[i].days <= best + 1e-9) { tc.tiedAtBest++; continue; }
+		second = std::min(second, av[i].days);
+	}
+	tc.margin = (second > 1e17) ? 0.0 : (second - best);
+	// Several buttons that are exactly equally good is a coin flip however far
+	// away the next distinct option sits -- the player cannot choose wrongly.
+	if (tc.tiedAtBest > 1)           tc.tie = true;
+	else if (tc.margin < kCloseBand) tc.close = true;
+	else                             tc.obvious = true;
+	return tc;
+}
+
+// ---------------------------------------------------------------------------
+//  Strategies
+// ---------------------------------------------------------------------------
+
+// Two axes, deliberately: what the player KNOWS (can they read a technical
+// symptom?) and how much CARE they take (do they plan the order, or just press
+// the strongest button?).  Everything the brief asks about falls out of the
+// 2x2:  lay/coder measures whether knowledge is a gate;  greedy/expert
+// measures whether thinking is rewarded.
+enum StratId {
+	S_RANDOM,      // presses anything
+	S_STUBBORN,    // never changes command after a miss
+	S_ONENOTE,     // always its single strongest tool, forever
+	S_LAY,         // plain symptoms only, plays greedily
+	S_LAYEXPERT,   // plain symptoms only, plays the encounter optimally
+	S_CODER,       // reads every symptom, plays greedily
+	S_CODEEXPERT,  // reads every symptom, plays the encounter optimally
+	S_PERFECT,     // knows every category outright
+	S_COUNT
+};
+
+static const char *kStratName[S_COUNT] = {
+	"random", "stubborn", "one-note", "lay", "lay-expert",
+	"coder", "coder-expert", "perfect"
+};
+
+static bool readsSymptoms(StratId s) {
+	return s == S_CODER || s == S_CODEEXPERT || s == S_PERFECT;
+}
+
+struct StratMemory {
+	int lockedBug  = -1;   // stubborn only
+	int lockedTool = -1;
+};
+
+// How much of a project's pool sits in each category -- the only thing you
+// know about a project before you open it.  ("Libft is memory-leaning".)
+static void poolWeights(int project, double w[CAT_COUNT]) {
+	const ProjectDefinition &pd = projectDef(project);
+	for (int c = 0; c < CAT_COUNT; ++c) w[c] = 0.0;
+	for (int i = 0; i < pd.bugPoolSize; ++i) w[bugDef(pd.bugPool[i]).category] += 1.0;
+	for (int c = 0; c < CAT_COUNT; ++c) w[c] /= pd.bugPoolSize;
+}
+
+static Action pickCommandByValue(const Game &g, bool readsSymptoms) {
+	Action best; best.kind = ACT_COMMAND; best.bug = 0; best.tool = 0;
+	double bestV = -1.0;
+	for (int b = 0; b < g.encounter().bugCount; ++b) {
+		if (g.encounter().bugs[b].fixed) continue;
+		Prior pr = priorFor(g, b, readsSymptoms);
+		for (int t = 0; t < TOOL_COUNT; ++t) {
+			if (projectDef(g.encounter().project).toolDisabled[t]) continue;
+			double v = actionValue(g, b, t, pr);
+			// Break exact ties toward the option that teaches you more.
+			v += 1e-4 * actionInfo(g, b, t, pr);
+			if (v > bestV) { bestV = v; best.bug = b; best.tool = t; }
+		}
+	}
+	return best;
+}
+
+// Plays the encounter exactly as well as it can be played given only what a
+// player is allowed to know.  The gap between this and `informed` is the room
+// the game leaves for skill.
+static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient = false) {
+	SolverSetup setup = setupFor(g, readsSymptoms);
+	if (omniscient) {
+		// Collapse the prior onto the truth: the perfect player knows.
+		const EncounterState &ee = g.encounter();
+		for (int a2 = 0; a2 < CAT_COUNT; ++a2)
+			for (int d2 = 0; d2 < CAT_COUNT; ++d2)
+				setup.jointPrior[a2][d2] =
+					(a2 == bugDef(ee.bugs[0].def).category &&
+					 d2 == bugDef(ee.bugs[1].def).category) ? 1.0 : 0.0;
+	}
+	EncounterSolver solver(setup);
+	const EncounterState &e = g.encounter();
+	std::vector<ActionValue> av;
+	solver.actions(setup.need[0], setup.need[1], setup.escalated[0], setup.escalated[1],
+	               maskOf(e.bugs[0]), maskOf(e.bugs[1]), av);
+	Action a; a.kind = ACT_COMMAND; a.bug = 0; a.tool = 0;
+	double best = 1e18;
+	for (size_t i = 0; i < av.size(); ++i)
+		if (av[i].days < best) { best = av[i].days; a.bug = av[i].bug; a.tool = av[i].tool; }
+	return a;
+}
+
+static Action perfectAction(const Game &g) {
+	Action a;
+	if (g.phase() == PHASE_PROJECT_SELECT) {
+		// Take the project that begins the cheapest complete line.
+		unsigned mask = 0;
+		for (size_t i = 0; i < g.projectsRemaining().size(); ++i)
+			mask |= (1u << g.projectsRemaining()[i]);
+		int bestP = g.projectsRemaining()[0], bestD = 1 << 20;
+		for (size_t i = 0; i < g.projectsRemaining().size(); ++i) {
+			int p = g.projectsRemaining()[i];
+			unsigned rest = mask & ~(1u << p);
+			int d = g.idealDaysFor(p, g.stats());
+			if (rest) {
+				int inner = 1 << 20;
+				if (g.upgradesLeft() > 0) {
+					for (int s = 0; s < CAT_COUNT; ++s) {
+						if (g.stats().level[s] >= g.config().maxLevel) continue;
+						PlayerStats st = g.stats(); st.level[s]++;
+						inner = std::min(inner, g.bestLine(st, rest, g.upgradesLeft() - 1));
+					}
+				} else {
+					inner = g.bestLine(g.stats(), rest, 0);
+				}
+				d += inner;
+			}
+			if (d < bestD) { bestD = d; bestP = p; }
+		}
+		a.kind = ACT_SELECT_PROJECT; a.project = bestP;
+		return a;
+	}
+	if (g.phase() == PHASE_UPGRADE) {
+		unsigned mask = 0;
+		for (size_t i = 0; i < g.projectsRemaining().size(); ++i)
+			mask |= (1u << g.projectsRemaining()[i]);
+		int bestS = -1, bestD = 1 << 20;
+		for (int s = 0; s < CAT_COUNT; ++s) {
+			if (g.stats().level[s] >= g.config().maxLevel) continue;
+			PlayerStats st = g.stats(); st.level[s]++;
+			int d = g.bestLine(st, mask, g.upgradesLeft() - 1);
+			if (d < bestD) { bestD = d; bestS = s; }
+		}
+		a.kind = ACT_UPGRADE; a.skill = (bestS < 0 ? 0 : bestS);
+		return a;
+	}
+	// Encounter: full knowledge, but escalation means the order still matters,
+	// so solve it rather than assuming.
+	bool anyOpen = false;
+	for (int b = 0; b < g.encounter().bugCount; ++b)
+		if (!g.encounter().bugs[b].fixed) anyOpen = true;
+	if (anyOpen) return solverCommand(g, true, true);
+	a.kind = ACT_EVALUATE;
+	return a;
+}
+
+static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem) {
+	std::vector<Action> legal = g.legalActions();
+
+	if (s == S_PERFECT) return perfectAction(g);
+
+	if (s == S_RANDOM) {
+		// Including EVALUATE, so random finds the -42 gag now and then.
+		return legal[rng.roll(static_cast<int>(legal.size()))];
+	}
+
+	if (g.phase() == PHASE_PROJECT_SELECT) {
+		if (s == S_CODER || s == S_CODEEXPERT || s == S_LAYEXPERT) {
+			// Play to your strength: open the project most likely to be full
+			// of the thing you are already good at.
+			int bestP = g.projectsRemaining()[0];
+			double bestW = -1.0;
+			for (size_t i = 0; i < g.projectsRemaining().size(); ++i) {
+				int p = g.projectsRemaining()[i];
+				double w[CAT_COUNT]; poolWeights(p, w);
+				double score = 0.0;
+				for (int c = 0; c < CAT_COUNT; ++c)
+					score += w[c] * (g.stats().level[c] >= 2 ? 1.0 : 0.0);
+				if (score > bestW) { bestW = score; bestP = p; }
+			}
+			Action a; a.kind = ACT_SELECT_PROJECT; a.project = bestP;
+			return a;
+		}
+		return legal[rng.roll(static_cast<int>(legal.size()))];
+	}
+
+	if (g.phase() == PHASE_UPGRADE) {
+		if (s == S_CODER || s == S_CODEEXPERT || s == S_LAYEXPERT) {
+			// Upgrade whichever Lv1 skill the projects you have left are most
+			// likely to demand.
+			unsigned mask = 0;
+			double w[CAT_COUNT] = {0, 0, 0};
+			for (size_t i = 0; i < g.projectsRemaining().size(); ++i) {
+				double pw[CAT_COUNT]; poolWeights(g.projectsRemaining()[i], pw);
+				for (int c = 0; c < CAT_COUNT; ++c) w[c] += pw[c];
+				mask |= 1u;
+			}
+			int bestS = -1; double bestW = -1.0;
+			for (int c = 0; c < CAT_COUNT; ++c) {
+				if (g.stats().level[c] >= g.config().maxLevel) continue;
+				double score = w[c] * (g.stats().level[c] == 1 ? 2.0 : 1.0);
+				if (score > bestW) { bestW = score; bestS = c; }
+			}
+			Action a; a.kind = ACT_UPGRADE; a.skill = (bestS < 0 ? 0 : bestS);
+			return a;
+		}
+		if (s == S_ONENOTE || s == S_LAY || s == S_STUBBORN) {
+			for (int c = 0; c < CAT_COUNT; ++c) {
+				if (g.stats().level[c] == 1) {
+					Action a; a.kind = ACT_UPGRADE; a.skill = c;
+					return a;
+				}
+			}
+		}
+		return legal[rng.roll(static_cast<int>(legal.size()))];
+	}
+
+	// Encounter.
+	bool clear = true;
+	for (int b = 0; b < g.encounter().bugCount; ++b)
+		if (!g.encounter().bugs[b].fixed) clear = false;
+	if (clear) { Action a; a.kind = ACT_EVALUATE; return a; }
+
+	if (s == S_ONENOTE) {
+		int bestT = 0;
+		for (int c = 1; c < CAT_COUNT; ++c)
+			if (g.stats().level[c] > g.stats().level[bestT]) bestT = c;
+		Action a; a.kind = ACT_COMMAND; a.tool = bestT; a.bug = 0;
+		for (int b = 0; b < g.encounter().bugCount; ++b)
+			if (!g.encounter().bugs[b].fixed) { a.bug = b; break; }
+		return a;
+	}
+
+	if (s == S_STUBBORN) {
+		// Never changes command after a miss.  Re-locks only once the bug it
+		// was hammering is gone.
+		if (mem.lockedBug < 0 || g.encounter().bugs[mem.lockedBug].fixed) {
+			std::vector<int> open;
+			for (int b = 0; b < g.encounter().bugCount; ++b)
+				if (!g.encounter().bugs[b].fixed) open.push_back(b);
+			mem.lockedBug  = open[rng.roll(static_cast<int>(open.size()))];
+			mem.lockedTool = rng.roll(TOOL_COUNT);
+		}
+		Action a; a.kind = ACT_COMMAND; a.bug = mem.lockedBug; a.tool = mem.lockedTool;
+		return a;
+	}
+
+	if (s == S_LAYEXPERT)  return solverCommand(g, false);
+	if (s == S_CODEEXPERT) return solverCommand(g, true);
+	return pickCommandByValue(g, readsSymptoms(s));
+}
+
+// ---------------------------------------------------------------------------
+//  Reporting
+// ---------------------------------------------------------------------------
+
+struct Stats {
+	int runs = 0, wins = 0, blackholes = 0, cheats = 0;
+	long long totalDays = 0;
+	int floorDays = 999, ceilDays = 0;
+	std::map<int, int> dayHist;
+	long long toolUse[TOOL_COUNT] = {0, 0, 0};
+	long long turns = 0, obvious = 0, tie = 0, close = 0;
+	double    marginSum = 0.0;
+	// The failure the brief actually names: "clicking the same button
+	// repeatedly with no decision in between". (spec 4)
+	long long repeatTurns = 0, consecutive = 0;
+	long long encounters = 0, distinctToolSum = 0;
+	long long grade125 = 0, gradePass = 0;
+	long long perfectSum = 0;
+	long long overPerfect = 0;   // days spent above the run's own perfect line
+};
+
+static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
+                   bool measureTurns) {
+	Game g;
+	g.startRun("jdoe", seed, cfg);
+	g.dismissBoot();
+	g.beginMilestone();
+	Rng rng(mixSeed(seed, 0xC0DA));
+	StratMemory mem;
+	int lastTool = -1, lastBug = -1, lastProject = -1;
+	unsigned toolsUsedHere = 0;
+
+	int guard = 0;
+	while (!g.runOver() && guard++ < 400) {
+		if (g.phase() == PHASE_ENCOUNTER && measureTurns) {
+			bool clear = true;
+			for (int b = 0; b < g.encounter().bugCount; ++b)
+				if (!g.encounter().bugs[b].fixed) clear = false;
+			if (!clear) {
+				TurnClass tc = measureTurn(g, readsSymptoms(s));
+				st.turns++;
+				st.marginSum += tc.margin;
+				if (tc.obvious) st.obvious++;
+				if (tc.tie)     st.tie++;
+				if (tc.close)   st.close++;
+			}
+		}
+		Action a = chooseAction(s, g, rng, mem);
+		if (a.kind == ACT_COMMAND) {
+			st.toolUse[a.tool]++;
+			if (g.encounter().project != lastProject) {
+				if (lastProject >= 0) {
+					st.encounters++;
+					st.distinctToolSum += __builtin_popcount(toolsUsedHere);
+				}
+				lastProject = g.encounter().project;
+				toolsUsedHere = 0;
+				lastTool = lastBug = -1;
+			}
+			toolsUsedHere |= (1u << a.tool);
+			if (a.tool == lastTool) st.consecutive++;
+			if (a.tool == lastTool && a.bug == lastBug) st.repeatTurns++;
+			lastTool = a.tool;
+			lastBug  = a.bug;
+		}
+		if (!g.apply(a)) {
+			// Illegal choice (out of days): fall back to whatever is legal.
+			std::vector<Action> legal = g.legalActions();
+			if (legal.empty()) break;
+			if (!g.apply(legal[0])) break;
+		}
+		if (g.phase() == PHASE_MILESTONE_START) g.beginMilestone();
+	}
+
+	if (lastProject >= 0) {
+		st.encounters++;
+		st.distinctToolSum += __builtin_popcount(toolsUsedHere);
+	}
+	st.runs++;
+	st.perfectSum += g.perfectDays();
+	if (g.record().cheatSeen) st.cheats++;
+	for (int i = 0; i < g.record().projectsDone; ++i) {
+		if (g.record().gradePerProject[i] >= cfg.gradeFullClear) st.grade125++;
+		else st.gradePass++;
+	}
+	if (g.record().cleared) {
+		st.wins++;
+		st.totalDays += g.record().days;
+		st.overPerfect += (g.record().days - g.perfectDays());
+		st.dayHist[g.record().days]++;
+		st.floorDays = std::min(st.floorDays, g.record().days);
+		st.ceilDays  = std::max(st.ceilDays,  g.record().days);
+	} else {
+		st.blackholes++;
+	}
+}
+
+static void report(const char *name, const Stats &s, const Config &cfg) {
+	const double winRate = s.runs ? 100.0 * s.wins / s.runs : 0.0;
+	std::printf("  %-11s win %5.1f%%   ", name, winRate);
+	if (s.wins) {
+		std::printf("days avg %4.2f  floor %d  ceil %d  +perfect %4.2f",
+		            static_cast<double>(s.totalDays) / s.wins,
+		            s.floorDays, s.ceilDays,
+		            static_cast<double>(s.overPerfect) / s.wins);
+	} else {
+		std::printf("days --");
+	}
+	std::printf("\n");
+
+	if (s.wins) {
+		std::printf("               spread ");
+		for (std::map<int, int>::const_iterator it = s.dayHist.begin();
+		     it != s.dayHist.end(); ++it) {
+			std::printf("d%d:%4.1f%%  ", it->first, 100.0 * it->second / s.wins);
+		}
+		std::printf("\n");
+	}
+
+	long long tot = s.toolUse[0] + s.toolUse[1] + s.toolUse[2];
+	if (tot) {
+		std::printf("               tools  ");
+		for (int t = 0; t < TOOL_COUNT; ++t)
+			std::printf("%-9s %4.1f%%  ", toolCommand(t), 100.0 * s.toolUse[t] / tot);
+		std::printf("\n");
+	}
+	long long gr = s.grade125 + s.gradePass;
+	if (gr)
+		std::printf("               grades 125/125 on %4.1f%% of passed projects\n",
+		            100.0 * s.grade125 / gr);
+	long long cmds = s.toolUse[0] + s.toolUse[1] + s.toolUse[2];
+	if (cmds && s.encounters)
+		std::printf("               repeat same button back-to-back %4.1f%%   "
+		            "distinct tools per encounter %4.2f\n",
+		            100.0 * s.repeatTurns / cmds,
+		            static_cast<double>(s.distinctToolSum) / s.encounters);
+	if (s.turns)
+		std::printf("               turns  obvious %4.1f%%  tie %4.1f%%  DECISION %4.1f%%"
+		            "   mean margin %4.2fd\n",
+		            100.0 * s.obvious / s.turns,
+		            100.0 * s.tie / s.turns,
+		            100.0 * s.close / s.turns,
+		            s.marginSum / s.turns);
+	(void)cfg;
+}
+
+// ---------------------------------------------------------------------------
+//  Do the choices the game offers actually change anything?
+// ---------------------------------------------------------------------------
+
+static void reportDecisionWeight(const Config &cfg, int n) {
+	int orderMatters = 0, upgradeMatters = 0, both = 0;
+	int perfectHist[32] = {0};
+	for (int i = 0; i < n; ++i) {
+		Game g;
+		g.startRun("jdoe", static_cast<uint64_t>(i) * 7919ull + 11, cfg);
+		unsigned full = 0;
+		for (int p = 0; p < milestone1ProjectCount(); ++p) full |= (1u << p);
+
+		int best = 1 << 20, worst = 0;
+		for (int p = 0; p < milestone1ProjectCount(); ++p) {
+			unsigned rest = full & ~(1u << p);
+			int d = g.idealDaysFor(p, g.stats()) + g.bestLine(g.stats(), rest, cfg.upgradesOffered);
+			best = std::min(best, d); worst = std::max(worst, d);
+		}
+		bool om = (worst - best) >= 1;
+
+		// Same question for the first upgrade, holding the best first project.
+		int ubest = 1 << 20, uworst = 0;
+		for (int p = 0; p < milestone1ProjectCount(); ++p) {
+			unsigned rest = full & ~(1u << p);
+			int d0 = g.idealDaysFor(p, g.stats());
+			for (int s2 = 0; s2 < CAT_COUNT; ++s2) {
+				if (g.stats().level[s2] >= cfg.maxLevel) continue;
+				PlayerStats st = g.stats(); st.level[s2]++;
+				int d = d0 + g.bestLine(st, rest, cfg.upgradesOffered - 1);
+				ubest = std::min(ubest, d); uworst = std::max(uworst, d);
+			}
+		}
+		bool um = (uworst - ubest) >= 1;
+
+		if (om) orderMatters++;
+		if (um) upgradeMatters++;
+		if (om && um) both++;
+		if (g.perfectDays() < 32) perfectHist[g.perfectDays()]++;
+	}
+	std::printf("\n  decision weight over %d runs\n", n);
+	std::printf("    project order changes the perfect line : %5.1f%%\n", 100.0 * orderMatters / n);
+	std::printf("    upgrade choice changes the perfect line: %5.1f%%\n", 100.0 * upgradeMatters / n);
+	std::printf("    both matter                            : %5.1f%%\n", 100.0 * both / n);
+	std::printf("    perfect-line spread: ");
+	for (int d = 0; d < 32; ++d)
+		if (perfectHist[d]) std::printf("d%d:%4.1f%%  ", d, 100.0 * perfectHist[d] / n);
+	std::printf("\n");
+}
+
+// ---------------------------------------------------------------------------
+
+int main(int argc, char **argv) {
+	Config cfg;
+	int n = 20000;
+	bool quiet = false;
+	long long dumpSeed = -1;
+
+	for (int i = 1; i < argc; ++i) {
+		std::string a = argv[i];
+		if (a == "-n" && i + 1 < argc)              n = std::atoi(argv[++i]);
+		else if (a == "--deadline" && i + 1 < argc) cfg.milestoneDeadline = std::atoi(argv[++i]);
+		else if (a == "--bugs" && i + 1 < argc)     cfg.bugsPerBoard = std::atoi(argv[++i]);
+		else if (a == "--eval-pass" && i + 1 < argc) cfg.evalCostOnPass = std::atoi(argv[++i]);
+		else if (a == "--eval-fail" && i + 1 < argc) cfg.evalCostOnFail = std::atoi(argv[++i]);
+		else if (a == "--no-lv3")                   cfg.lv3RevealsCategory = false;
+		else if (a == "--telegraphs" && i + 1 < argc) cfg.telegraphs = std::atoi(argv[++i]) != 0;
+		else if (a == "--cap" && i + 1 < argc)      cfg.escalationCap = std::atoi(argv[++i]);
+		else if (a == "--quiet")                    quiet = true;
+		else if (a == "--dump" && i + 1 < argc)     dumpSeed = std::atoll(argv[++i]);
+		else if (a == "--upgrades" && i + 1 < argc) cfg.upgradesOffered = std::atoi(argv[++i]);
+	}
+
+	if (dumpSeed >= 0) {
+		// What a given seed actually deals, for authoring and for scripting
+		// the game under test.
+		Game g;
+		g.startRun("jdoe", static_cast<uint64_t>(dumpSeed), cfg);
+		static const char *kRead[] = {"plain", "technical", "AMBIGUOUS"};
+		std::printf("seed %lld   start skill %s   perfect line %d days\n",
+		            dumpSeed, categoryName(g.startingSkill()), g.perfectDays());
+		for (int p = 0; p < milestone1ProjectCount(); ++p) {
+			std::printf("  %-14s ideal %d\n", projectDef(p).name,
+			            g.idealDaysFor(p, g.stats()));
+			for (int b = 0; b < cfg.bugsPerBoard; ++b) {
+				const BugDefinition &bd = bugDef(g.drawnBug(p, b));
+				std::printf("     bug%d %s %-10s %-9s %s\n", b + 1,
+				            categoryTag(bd.category), kRead[bd.readability],
+				            bd.escalates ? "SPREADS" : "-", bd.symptom);
+			}
+		}
+		return 0;
+	}
+
+	if (quiet) {
+		// One line per strategy, for sweeping.
+		std::printf("deadline=%-3d telegraphs=%d cap=%d  ",
+		            cfg.milestoneDeadline, cfg.telegraphs ? 1 : 0, cfg.escalationCap);
+		for (int s = 0; s < S_COUNT; ++s) {
+			Stats st;
+			for (int i = 0; i < n; ++i)
+				runOne(static_cast<StratId>(s), static_cast<uint64_t>(i) * 7919ull + 11,
+				       cfg, st, false);
+			std::printf("%s %5.1f%%  ", kStratName[s], 100.0 * st.wins / st.runs);
+		}
+		std::printf("\n");
+		return 0;
+	}
+
+	std::printf("codam-sim  n=%d  deadline=%d  bugs/board=%d  eval(pass/fail)=%d/%d  "
+	            "lv3=%s  upgrades=%d  telegraphs=%s cap=%d\n\n",
+	            n, cfg.milestoneDeadline, cfg.bugsPerBoard,
+	            cfg.evalCostOnPass, cfg.evalCostOnFail,
+	            cfg.lv3RevealsCategory ? "on" : "off", cfg.upgradesOffered,
+	            cfg.telegraphs ? "on" : "off", cfg.escalationCap);
+
+	for (int s = 0; s < S_COUNT; ++s) {
+		Stats st;
+		for (int i = 0; i < n; ++i)
+			runOne(static_cast<StratId>(s), static_cast<uint64_t>(i) * 7919ull + 11,
+			       cfg, st, true);
+		report(kStratName[s], st, cfg);
+		std::printf("\n");
+	}
+
+	reportDecisionWeight(cfg, std::min(n, 4000));
+	return 0;
+}
