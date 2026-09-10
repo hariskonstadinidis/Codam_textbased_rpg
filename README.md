@@ -47,7 +47,7 @@ everyday words that match the words on the buttons, every category carries a
 text tag and a distinct shape, and a wrong command tells you what it eliminated.
 Knowing the tools saves you days; it is never required. That claim is
 [measured, not asserted](TUNING.md) — a non-programmer playing carefully clears
-the milestone 70% of the time.
+the milestone 67% of the time.
 
 ## What is where
 
@@ -88,4 +88,11 @@ Honestly judged against twelve traits, with numbers, in
 **[TUNING.md](TUNING.md)**. The short version: fairness is verified (a player
 who knows every category clears 100% of 20 000 runs), autopilot is punished,
 all three commands get used — and the weakest trait is per-turn decision
-density, which is the next thing to fix.
+density.
+
+That trait, and what would actually move it, is the subject of
+**[GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md)** — a design audit against
+Into the Breach, FTL, Mewgenics and Darkest Dungeon, with a measured (not
+asserted) verdict on why per-turn decisions are still mostly one dominant
+button or an exact coin flip, what was tried, what it actually moved, and
+what the real fix would cost.

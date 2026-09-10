@@ -152,7 +152,7 @@ inline SolverSetup setupFor(const Game &g, bool readsSymptoms) {
 		}
 		s.escalates[b] = bd.escalates;
 		s.escalated[b] = e.bugs[b].extra;
-		s.need[b] = std::max(0, g.config().progressToFix + e.bugs[b].extra
+		s.need[b] = std::max(0, bugBaseNeed(g.config(), bd) + e.bugs[b].extra
 		                        - e.bugs[b].progress);
 		if (e.bugs[b].fixed) s.need[b] = 0;
 	}

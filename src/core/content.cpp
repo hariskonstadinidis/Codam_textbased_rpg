@@ -220,7 +220,7 @@ static const BugDefinition kBugs[] = {
  "==4242==    at 0x1091B4: ft_strlcpy (ft_strlcpy.c:24)\n"
  "==4242==  Address 0x4a8c045 is 0 bytes after a block of size 5 alloc'd\n"
  "==4242==    at 0x4848899: malloc (vg_replace_malloc.c:381)",
- "The terminator lands inside the buffer now, not just past it."},
+ "The terminator lands inside the buffer now, not just past it.", 3},
 
 {"libft_use_after_free", CAT_MEM, READ_AMBIGUOUS, CAT_RUN, true,
  "It crashes on the third call. Never the first two.",
@@ -311,7 +311,7 @@ static const BugDefinition kBugs[] = {
  "read(3, \"er the lazy dog\\n\", 42)         = 16\n"
  "read(3, \"\", 42)                          = 0\n"
  "+++ exited with 0 +++",
- "It uses however many bytes read actually returned, not however many it asked for."},
+ "It uses however many bytes read actually returned, not however many it asked for.", 3},
 
 {"gnl_reopen", CAT_SYS, READ_PLAIN, CAT_SYS, false,
  "It keeps asking the machine for a file it already has open.",
@@ -341,7 +341,7 @@ static const BugDefinition kBugs[] = {
  "14          while (s[i])\n"
  "(gdb) print s\n"
  "$1 = 0x0",
- "A null string prints as (null), the way the real one does."},
+ "A null string prints as (null), the way the real one does.", 3},
 
 {"printf_hex_zero", CAT_RUN, READ_PLAIN, CAT_RUN, false,
  "Ask the code to print a zero and it prints nothing at all.",

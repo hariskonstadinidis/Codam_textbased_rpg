@@ -36,6 +36,8 @@ public:
 
 	// Progress one command of the given category would deal right now.
 	int  progressFor(int category) const;
+	// Total progress the given bug on the board needs, escalation included.
+	int  needFor(int bugIndex) const;
 	// Cheapest possible day count for this project given the levels held now.
 	int  idealDaysFor(int project, const PlayerStats &st) const;
 	// Cheapest total for the projects in `mask`, playing order and upgrades

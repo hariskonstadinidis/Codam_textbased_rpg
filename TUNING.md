@@ -141,29 +141,87 @@ well".
 
 ---
 
-## Current baseline — deadline 11, telegraphs on, cap 2 (n = 20 000)
+## Iteration 6 — bug stakes vary, and an honest negative result
+
+Full analysis in **[GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md)**, done against
+Into the Breach, FTL, Mewgenics and Darkest Dungeon rather than against this
+game's own spec. Short version here because it changes the baseline below.
+
+Three bugs (`libft_strlcpy_overrun`, `gnl_read_return`, `printf_null_string`)
+were given `baseNeed = 3` instead of the milestone default of 2 — one per
+project, one per category, all non-escalating. The point was trait 1 in the
+audit: two co-present bugs should not be interchangeable in *shape*, only one
+of them should be a race (escalates, cheap once found) and the other a slog
+(static, expensive), so "which first" stops being symmetric as often.
+
+It measurably is not symmetric as often in the *day-cost* sense (a slog bug
+paired with a racing one is no longer a coin flip on average days spent). It
+did **not** move the `turns obvious/tie/DECISION` split at all —
+`perfect` is 58.2% obvious / 41.8% tie / **0.0% close**, statistically
+identical to before. The reason: with 2 bugs and 3 categories, an
+expectiminimax margin between two genuinely different actions is almost
+always exactly one whole day (both options are integer-day plans that differ
+by a full turn) or exactly zero (the prior is symmetric and neither action
+teaches or costs anything different). A margin strictly between "tied" and
+"a full day apart" needs a probability mix fine enough to land there, and a
+2-bug/3-category board rarely produces one. Varying how much progress a bug
+needs does not add that fineness — it shifts which whole-day plan wins, not
+how close the second-best plan is.
+
+**Kept anyway** — it is free content variety, it makes escalation-timing
+choices carry real day-cost weight instead of a fixed +1-capped-at-2 that
+never differentiates, and it does not touch fairness once the deadline is
+retuned (below). But it must not be reported as having fixed the
+`DECISION` metric, because it measurably did not. That's the honest result,
+not the hoped-for one.
+
+**Deadline raised 11 → 12** to hold fairness: `perfect` fell to 99.9% at 11
+once three bugs got more expensive, and `lay`/`coder` dropped ~12–15 points
+each. At 12, `perfect` is back to 100.0% and every other strategy lands
+within ~2 points of its old value (see the retuned baseline below) — a clean
+compensation, not a coincidence: three bugs each ~1/3 of one project's pool
+picked up +1 progress, which averages out to just under one extra day of
+expected cost per run.
+
+The real fix for `DECISION` — the audit's conclusion — needs a bigger board
+(3 bugs, not 2), which needs the exact solver in `sim/solver.h` rearchitected
+from a 2-bug state `(r0,r1,e0,e1,m0,m1)` to a 3-bug one. That is not a data
+change: `--bugs 3` was tried against the *current* solver and collapsed every
+solver-driven strategy (`lay-expert`, `coder-expert`, `perfect`) to
+~0% win rate, because the solver silently only ever plans for bugs 0 and 1 —
+it does not know bug 2 exists. Logged as the top remaining opportunity, not
+attempted this pass; see the audit for the cost/risk reasoning.
+
+---
+
+## Current baseline — deadline 12, telegraphs on, cap 2, bug stakes vary (n = 20 000)
 
 | strategy | win | avg days | floor | over perfect | repeats button |
 | --- | --- | --- | --- | --- | --- |
-| random | 0.1% | 10.29 | 9 | +3.96 | 16.4% |
-| stubborn | 0.1% | 8.65 | 6 | +1.80 | 86.5% |
-| one-note | 0.0% | 8.00 | 8 | +1.00 | 86.8% |
-| lay | 42.7% | 9.79 | 6 | +2.88 | 31.1% |
-| lay-expert | 70.1% | 9.44 | 6 | +2.43 | 15.7% |
-| coder | 75.9% | 9.18 | 6 | +2.18 | 31.7% |
-| coder-expert | 96.1% | 8.68 | 6 | +1.57 | 20.6% |
-| **perfect** | **100.0%** | 7.17 | 6 | +0.00 | 16.3% |
+| random | 0.0% | 11.00 | 9 | +4.25 | 16.7% |
+| stubborn | 0.1% | 10.00 | 7 | +1.85 | 87.6% |
+| one-note | 0.0% | 9.00 | 9 | +1.00 | 87.9% |
+| lay | 44.3% | 10.61 | 6 | +2.92 | 32.7% |
+| lay-expert | 67.2% | 10.21 | 6 | +2.38 | 23.1% |
+| coder | 77.8% | 10.23 | 6 | +2.26 | 35.2% |
+| coder-expert | 95.0% | 9.63 | 6 | +1.55 | 28.5% |
+| **perfect** | **100.0%** | 8.16 | 6 | +0.00 | 26.5% |
 
 - **Fairness holds**: `perfect` clears 100.0% of 20 000 runs.
 - **Autopilot is punished**: `one-note` and `stubborn` both ≈0%, and both
-  repeat the same button ~87% of the time. Real strategies repeat 16–31%, so
+  repeat the same button ~88% of the time. Real strategies repeat 23–35%, so
   the repetition trap named in §4 is avoided.
-- **No dead button**: valgrind 41% / gdb 32% / strace 27%, ~2 of 3 distinct
-  tools per encounter. `strace` is the least used and is worth watching.
+- **No dead button**: valgrind 38–40% / gdb 32–38% / strace 24–28% across
+  strategies. `strace` is still the least used and is worth watching.
 - **Day spread is wide, not a spike**: winners finish anywhere from day 6 to
-  day 11; the perfect line itself varies d6 16% / d7 56% / d8 23% / d9 5%.
+  day 12; the perfect line itself varies d6 4% / d7 23% / d8 38% / d9 27% /
+  d10 8%.
 - **The choices the game offers actually matter**: the upgrade changes the
-  optimal line in **100%** of runs, project order in **40%**.
+  optimal line in **100%** of runs, project order in **40%** — unchanged by
+  iteration 6, because bug stakes vary within a board, not between projects.
+- **`turns obvious/tie/DECISION` is unchanged**: 58.2% / 41.8% / 0.0% for
+  `perfect`, same as the deadline-11 baseline before this iteration. See
+  above — this is the honest, measured non-result.
 
 ---
 
@@ -171,7 +229,7 @@ well".
 
 | # | trait | score | why |
 | --- | --- | --- | --- |
-| 1 | Meaningful decisions | **3** | Measured: ~60% of turns have one dominant button, ~40% are exact ties, ~0% are close. Real decisions are at the run level (upgrade 100%, order 40%) and in sequencing escalating bugs. Below the brief's own bar. **Lowest — next iteration targets this.** |
+| 1 | Meaningful decisions | **3** | Measured: ~58% of turns have one dominant button, ~42% are exact ties, 0.0% are close. Real decisions are at the run level (upgrade 100%, order 40%) and in sequencing escalating bugs. Iteration 6 tried to move this from inside the 2-bug board and, honestly measured, did not — see [GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md). **Still lowest.** |
 | 2 | Clarity | 4 | Symptoms and buttons share one vocabulary; eliminations are stated in plain language under the authentic output; candidate sets and telegraphs are on the panel. Untested on an actual human. |
 | 3 | Feedback | 4 | Real tool output, typewriter, screen shake, stepped bars, per-project voices. No audio yet. |
 | 4 | Tension | 3 | The bar goes amber in the last two days and the blackhole screen lands. But I have not verified that the last day *feels* different from the first. |
@@ -187,7 +245,12 @@ well".
 ## Open questions, and where they stand
 
 1. **Is 9 days right?** Answered: **no, 11**. Measured above.
-2. **Two bugs or three?** Not yet tested. `--bugs 3` exists in the harness.
+2. **Two bugs or three?** Tried in iteration 6. `--bugs 3` exists in the
+   harness but the exact solver (`sim/solver.h`) is hard-coded to a 2-bug
+   state and silently ignores a third bug, so every solver-driven strategy
+   collapses to ~0% win rate — that is a broken measuring instrument, not a
+   measured answer. A real answer needs the solver rearchitected to a 3-bug
+   state space first. Logged as the top remaining opportunity.
 3. **Does the Lv3 hint trivialise its encounter?** Not yet isolated. `--no-lv3`
    exists; the passive is rarely reached, so the sample is thin.
 4. **Is `strace` the right third command?** It is the least-used tool (27%) but

@@ -118,15 +118,17 @@ int Game::searchIdeal(int n0, int n1, int e0, int e1, const int gain[2],
 int Game::idealDaysFor(int project, const PlayerStats &st) const {
 	int gain[2] = {1, 1};
 	bool esc[2] = {false, false};
+	int need[2] = {cfg_.progressToFix, cfg_.progressToFix};
 	for (int i = 0; i < 2 && i < cfg_.bugsPerBoard; ++i) {
 		const BugDefinition &bd = bugDef(drawn_[project][i]);
 		if (projectDef(project).toolDisabled[bd.category]) return kBigNumber;
 		gain[i] = st.level[bd.category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
 		esc[i]  = bd.escalates;
+		need[i] = bugBaseNeed(cfg_, bd);
 	}
 	const int cap = cfg_.escalationCap;
 	std::vector<int> memo(static_cast<size_t>(10 * 8 * (cap + 1) * (cap + 1)) + 16, -1);
-	return searchIdeal(cfg_.progressToFix, cfg_.progressToFix, 0, 0,
+	return searchIdeal(need[0], need[1], 0, 0,
 	                   gain, esc, memo.data()) + cfg_.evalCostOnPass;
 }
 
@@ -218,8 +220,10 @@ void Game::deduceCategories(BugState &b) {
 
 // How much progress this bug now demands.  Grows when it is left alone.
 int Game::needOf(const BugState &b) const {
-	return cfg_.progressToFix + b.extra;
+	return bugBaseNeed(cfg_, bugDef(b.def)) + b.extra;
 }
+
+int Game::needFor(int bugIndex) const { return needOf(enc_.bugs[bugIndex]); }
 
 // End of turn: every escalating bug you did not touch gets worse.  This is
 // what makes "which bug first" a question instead of a formality.

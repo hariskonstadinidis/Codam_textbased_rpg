@@ -71,7 +71,7 @@ static double entropy(const Prior &pr) {
 // Expected progress, capped at what the bug still needs -- overkill is waste.
 static double actionValue(const Game &g, int bugIdx, int tool, const Prior &pr) {
 	const BugState &b = g.encounter().bugs[bugIdx];
-	const int need = g.config().progressToFix - b.progress;
+	const int need = g.needFor(bugIdx) - b.progress;
 	const int gain = std::min(g.progressFor(toolCategory(tool)), need);
 	double v = pr.p[toolCategory(tool)] * gain;
 	if (gain >= need) v += 0.01 * pr.p[toolCategory(tool)]; // closing beats chipping

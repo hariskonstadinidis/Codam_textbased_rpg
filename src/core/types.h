@@ -62,7 +62,19 @@ struct BugDefinition {
 	const char *symptom;   // one visible line, plain language
 	const char *onHit;     // authentic output when the right tool lands
 	const char *onFix;     // the line printed when it dies
+	// How many units of progress this bug takes to fix, before escalation.
+	// 0 means "use the milestone default" -- most bugs do.  A few are authored
+	// slower to grind through, independent of whether they also escalate, so
+	// two co-present bugs are not always interchangeable: one can be a race
+	// (escalates, cheap once found) and the other a slog (static, expensive).
+	// See GAME_DESIGN_AUDIT.md, trait 1.
+	int         baseNeed = 0;
 };
+
+// A bug's base difficulty in progress units, before escalation.
+inline int bugBaseNeed(const Config &cfg, const BugDefinition &bd) {
+	return bd.baseNeed > 0 ? bd.baseNeed : cfg.progressToFix;
+}
 
 struct ProjectDefinition {
 	const char *id;

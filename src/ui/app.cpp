@@ -293,7 +293,7 @@ static void drawBugPanel(Ui &ui, int x, int y, int w, int h, int index) {
 	const BugState &b = e.bugs[index];
 	const BugDefinition &bd = bugDef(b.def);
 	const bool selected = (ui.targetBug == index) && !b.fixed;
-	const int need = ui.game.config().progressToFix + b.extra;
+	const int need = ui.game.needFor(index);
 
 	char title[64];
 	std::snprintf(title, sizeof(title), "BUG %d", index + 1);
@@ -458,14 +458,17 @@ static void drawBoot(Ui &ui) {
 		"mounting /sgoinfre .......... ok",
 		"mounting /nfs/homes ......... ok",
 		"checking pace system ........ WARNING",
-		"  milestone 1 deadline in 11 days",
+		"  milestone 1 deadline in %d days",
 		"loading intra profile .......",
 	};
 	const int n = sizeof(kBoot) / sizeof(kBoot[0]);
 	const int shown = std::min(n, static_cast<int>(ui.bootTime_ * 9.0f));
-	for (int i = 0; i < shown; ++i)
-		gr.text(4, 5 + i, kBoot[i],
-		        std::strstr(kBoot[i], "WARNING") ? CS_ACCENT : CS_DIM);
+	char deadlineLine[64];
+	std::snprintf(deadlineLine, sizeof(deadlineLine), kBoot[6], ui.game.deadline());
+	for (int i = 0; i < shown; ++i) {
+		const char *line = (i == 6) ? deadlineLine : kBoot[i];
+		gr.text(4, 5 + i, line, std::strstr(line, "WARNING") ? CS_ACCENT : CS_DIM);
+	}
 	if (shown >= n) {
 		gr.text(4, 5 + n + 1, "Welcome, " + ui.loginBuf + ".", CS_BRIGHT);
 		gr.text(4, 5 + n + 3, "[enter] begin", CS_NORMAL);
@@ -533,7 +536,11 @@ static void drawProjectSelect(Ui &ui) {
 		// Pool weighting, shown honestly: this is the only information the
 		// player has before committing.
 		int count[CAT_COUNT] = {0, 0, 0};
-		for (int k = 0; k < pd.bugPoolSize; ++k) count[bugDef(pd.bugPool[k]).category]++;
+		int escCount = 0;
+		for (int k = 0; k < pd.bugPoolSize; ++k) {
+			count[bugDef(pd.bugPool[k]).category]++;
+			if (bugDef(pd.bugPool[k]).escalates) escCount++;
+		}
 		int x = gr.text(6, y + 2, "usually: ", CS_DIM);
 		for (int c = 0; c < CAT_COUNT; ++c) {
 			x = gr.text(x, y + 2, categoryTag(c), count[c] >= 3 ? CS_BRIGHT : CS_DIM);
@@ -542,6 +549,13 @@ static void drawProjectSelect(Ui &ui) {
 			       count[c] >= 3 ? CS_BRIGHT : CS_DIM, CS_GHOST);
 			x += pd.bugPoolSize + 3;
 		}
+		// How much of the pool spreads if you leave it -- the same information
+		// an expert player already plans around, made visible instead of learned
+		// the hard way. (see GAME_DESIGN_AUDIT.md, trait 4)
+		x = gr.text(x, y + 2, "  ", CS_DIM);
+		char escBuf[32];
+		std::snprintf(escBuf, sizeof(escBuf), "%d/%d spreads", escCount, pd.bugPoolSize);
+		gr.text(x, y + 2, escBuf, escCount > 0 ? CS_ACCENT : CS_DIM);
 		if (ui.game.stats().level[0] >= 2 || ui.game.stats().level[1] >= 2 ||
 		    ui.game.stats().level[2] >= 2) {
 			// Say the quiet part: which of your skills this project rewards.

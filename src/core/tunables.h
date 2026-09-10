@@ -12,9 +12,12 @@ struct Config {
 	// --- The deadline (spec 3) -------------------------------------------
 	// A property of the milestone, not of the game, so milestone 2 needs no
 	// new plumbing.  We ship milestone 1 only.
-	int  milestoneDeadline   = 11;  // days available before the black hole
+	int  milestoneDeadline   = 12;  // days available before the black hole
 	                                // 9 was too tight: it made a perfect run
-	                                // impossible on some boards. See TUNING.md.
+	                                // impossible on some boards.  Raised from
+	                                // 11 to 12 when three bugs were authored
+	                                // slower to fix (spec: bug stakes vary).
+	                                // See TUNING.md.
 
 	// --- The board (spec 4) ----------------------------------------------
 	int  bugsPerBoard        = 2;   // spec 14 q2: is 2 right, or 3?
