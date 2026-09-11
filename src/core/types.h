@@ -69,11 +69,23 @@ struct BugDefinition {
 	// (escalates, cheap once found) and the other a slog (static, expensive).
 	// See GAME_DESIGN_AUDIT.md, trait 1.
 	int         baseNeed = 0;
+	// How much worse this bug gets, per turn spent elsewhere, if it escalates.
+	// 0 means "use the milestone default" (Config::escalationRate).  A bug
+	// that escalates fast maxes out in one turn of neglect; one that
+	// escalates at the default rate gives more slack.  Meaningless if
+	// `escalates` is false.  A second, independent shape of "how this threat
+	// gets worse," alongside baseNeed -- see GAME_DESIGN_AUDIT.md, trait 1.
+	int         escalationRate = 0;
 };
 
 // A bug's base difficulty in progress units, before escalation.
 inline int bugBaseNeed(const Config &cfg, const BugDefinition &bd) {
 	return bd.baseNeed > 0 ? bd.baseNeed : cfg.progressToFix;
+}
+
+// How much worse an escalating bug gets per turn spent elsewhere.
+inline int bugEscalationRate(const Config &cfg, const BugDefinition &bd) {
+	return bd.escalationRate > 0 ? bd.escalationRate : cfg.escalationRate;
 }
 
 struct ProjectDefinition {
@@ -134,6 +146,11 @@ struct RunRecord {
 	int         perfectPerProject[8]  = {0};
 	int         gradePerProject[8]    = {0};
 	int         projectOrder[8]       = {0};
+	// The worst any bug on this project's board ever spread to before being
+	// fixed (0 if nothing escalating was ever left alone).  Lets the summary
+	// show a close call as a close call, not just a slower time -- see
+	// GAME_DESIGN_AUDIT.md, trait 3.
+	int         maxExtraPerProject[8] = {0};
 	int         projectsDone          = 0;
 };
 

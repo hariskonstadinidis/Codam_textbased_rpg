@@ -97,7 +97,7 @@ int Game::progressFor(int category) const {
 // GAME_DESIGN_AUDIT.md, "bugs per board") -- at two bugs this reproduces the
 // original hand-written two-bug search exactly, entry for entry.
 int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<int> &gain,
-                      const std::vector<bool> &esc, std::vector<int> &memo,
+                      const std::vector<int> &escRate, std::vector<int> &memo,
                       int nBucket, int eBucket) const {
 	bool any = false;
 	for (int x : n) if (x > 0) any = true;
@@ -118,10 +118,13 @@ int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<
 		if (cfg_.telegraphs) {
 			for (size_t j = 0; j < n.size(); ++j) {
 				if (j == i) continue;
-				if (nn[j] > 0 && esc[j] && ne[j] < cap) { nn[j]++; ne[j]++; }
+				if (nn[j] > 0 && escRate[j] > 0 && ne[j] < cap) {
+					const int inc = std::min(escRate[j], cap - ne[j]);
+					nn[j] += inc; ne[j] += inc;
+				}
 			}
 		}
-		best = std::min(best, 1 + searchIdeal(nn, ne, gain, esc, memo, nBucket, eBucket));
+		best = std::min(best, 1 + searchIdeal(nn, ne, gain, escRate, memo, nBucket, eBucket));
 	}
 	memo[key] = best;
 	return best;
@@ -129,14 +132,13 @@ int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<
 
 int Game::idealDaysFor(int project, const PlayerStats &st) const {
 	const int nb = cfg_.bugsPerBoard;
-	std::vector<int>  gain(nb), need(nb), e0(nb, 0);
-	std::vector<bool> esc(nb);
+	std::vector<int> gain(nb), need(nb), e0(nb, 0), escRate(nb);
 	for (int i = 0; i < nb; ++i) {
 		const BugDefinition &bd = bugDef(drawn_[project][i]);
 		if (projectDef(project).toolDisabled[bd.category]) return kBigNumber;
-		gain[i] = st.level[bd.category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
-		esc[i]  = bd.escalates;
-		need[i] = bugBaseNeed(cfg_, bd);
+		gain[i]    = st.level[bd.category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
+		escRate[i] = bd.escalates ? bugEscalationRate(cfg_, bd) : 0;
+		need[i]    = bugBaseNeed(cfg_, bd);
 	}
 	// A bug's progress-remaining never exceeds baseNeed + escalationCap, and
 	// nBucket is sized with headroom above that; eBucket exactly spans
@@ -147,7 +149,7 @@ int Game::idealDaysFor(int project, const PlayerStats &st) const {
 	size_t memoSize = 1;
 	for (int i = 0; i < nb; ++i) memoSize *= static_cast<size_t>(nBucket) * static_cast<size_t>(eBucket);
 	std::vector<int> memo(memoSize, -1);
-	return searchIdeal(need, e0, gain, esc, memo, nBucket, eBucket) + cfg_.evalCostOnPass;
+	return searchIdeal(need, e0, gain, escRate, memo, nBucket, eBucket) + cfg_.evalCostOnPass;
 }
 
 int Game::bestLine(PlayerStats st, unsigned mask, int upgradesLeft) const {
@@ -251,9 +253,10 @@ void Game::escalateOthers(int spared) {
 		if (i == spared) continue;
 		BugState &b = enc_.bugs[i];
 		if (b.fixed) continue;
-		if (!bugDef(b.def).escalates) continue;
+		const BugDefinition &bd = bugDef(b.def);
+		if (!bd.escalates) continue;
 		if (b.extra >= cfg_.escalationCap) continue;
-		b.extra++;
+		b.extra = std::min(cfg_.escalationCap, b.extra + bugEscalationRate(cfg_, bd));
 		char line[192];
 		std::snprintf(line, sizeof(line),
 		              "!! bug %d spread while you were elsewhere. it needs %d now.",
@@ -459,6 +462,9 @@ void Game::passProject() {
 	record_.gradePerProject[slot]   = enc_.grade;
 	record_.projectOrder[slot]      = enc_.project;
 	record_.perfectPerProject[slot] = idealDaysFor(enc_.project, stats_);
+	int maxExtra = 0;
+	for (int i = 0; i < enc_.bugCount; ++i) maxExtra = std::max(maxExtra, enc_.bugs[i].extra);
+	record_.maxExtraPerProject[slot] = maxExtra;
 	record_.projectsDone++;
 	if (enc_.grade > record_.bestGrade) record_.bestGrade = enc_.grade;
 

@@ -41,7 +41,7 @@ struct SolverSetup {
 	double q[kMaxBugs][CAT_COUNT];  // P(bug b is category c), independent per bug
 	int    gain[CAT_COUNT];         // progress a matching tool deals
 	int    need[kMaxBugs];          // progress each bug still wants
-	bool   escalates[kMaxBugs];
+	int    escalationRate[kMaxBugs]; // 0 = doesn't escalate, else units/turn
 	int    escalated[kMaxBugs];
 	int    cap;
 	bool   telegraphs;
@@ -105,7 +105,10 @@ private:
 		if (!s_.telegraphs) return;
 		for (int j = 0; j < s_.bugCount; ++j) {
 			if (j == spared) continue;
-			if (r[j] > 0 && s_.escalates[j] && e[j] < s_.cap) { r[j]++; e[j]++; }
+			if (r[j] > 0 && s_.escalationRate[j] > 0 && e[j] < s_.cap) {
+				const int inc = std::min(s_.escalationRate[j], s_.cap - e[j]);
+				r[j] += inc; e[j] += inc;
+			}
 		}
 	}
 
@@ -168,7 +171,7 @@ inline SolverSetup setupFor(const Game &g, bool readsSymptoms) {
 			q[bd.category] = 1.0;
 		}
 		for (int c = 0; c < CAT_COUNT; ++c) s.q[b][c] = q[c];
-		s.escalates[b] = bd.escalates;
+		s.escalationRate[b] = bd.escalates ? bugEscalationRate(g.config(), bd) : 0;
 		s.escalated[b] = e.bugs[b].extra;
 		s.need[b] = std::max(0, bugBaseNeed(g.config(), bd) + e.bugs[b].extra
 		                        - e.bugs[b].progress);

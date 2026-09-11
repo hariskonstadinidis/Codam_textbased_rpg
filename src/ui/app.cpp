@@ -345,9 +345,14 @@ static void drawBugPanel(Ui &ui, int x, int y, int w, int h, int index) {
 
 	if (!b.fixed && bd.escalates && ui.game.config().telegraphs) {
 		const bool capped = b.extra >= ui.game.config().escalationCap;
-		gr.text(x + 2, row, capped ? "!! spreading -- as bad as it gets"
-		                           : "!! spreads if you work elsewhere",
-		        capped ? CS_DIM : CS_ACCENT);
+		// A bug that maxes out in one turn of neglect reads as a different
+		// kind of threat than one that gives you two -- not just present vs
+		// absent escalation. (see GAME_DESIGN_AUDIT.md, trait 1)
+		const bool fast = bugEscalationRate(ui.game.config(), bd) >= ui.game.config().escalationCap;
+		const char *msg = capped ? "!! spreading -- as bad as it gets"
+		                 : fast  ? "!! spreads FAST if you work elsewhere"
+		                         : "!! spreads if you work elsewhere";
+		gr.text(x + 2, row, msg, capped ? CS_DIM : CS_ACCENT);
 	}
 	row++;
 
@@ -542,13 +547,13 @@ static void drawProjectSelect(Ui &ui) {
 		gr.textClipped(6, y + 1, COLS - 12, pd.tagline, sel ? CS_NORMAL : CS_DIM);
 
 		// Pool weighting, shown honestly: this is the only information the
-		// player has before committing.
+		// player has before committing.  (Escalation used to be shown here
+		// too, per project -- removed: every milestone-1 project's pool
+		// escalates exactly 2 of 6 bugs, so the number never differed
+		// between projects and never helped this decision. See
+		// GAME_DESIGN_AUDIT.md, trait 4 correction.)
 		int count[CAT_COUNT] = {0, 0, 0};
-		int escCount = 0;
-		for (int k = 0; k < pd.bugPoolSize; ++k) {
-			count[bugDef(pd.bugPool[k]).category]++;
-			if (bugDef(pd.bugPool[k]).escalates) escCount++;
-		}
+		for (int k = 0; k < pd.bugPoolSize; ++k) count[bugDef(pd.bugPool[k]).category]++;
 		int x = gr.text(6, y + 2, "usually: ", CS_DIM);
 		for (int c = 0; c < CAT_COUNT; ++c) {
 			x = gr.text(x, y + 2, categoryTag(c), count[c] >= 3 ? CS_BRIGHT : CS_DIM);
@@ -557,13 +562,6 @@ static void drawProjectSelect(Ui &ui) {
 			       count[c] >= 3 ? CS_BRIGHT : CS_DIM, CS_GHOST);
 			x += pd.bugPoolSize + 3;
 		}
-		// How much of the pool spreads if you leave it -- the same information
-		// an expert player already plans around, made visible instead of learned
-		// the hard way. (see GAME_DESIGN_AUDIT.md, trait 4)
-		x = gr.text(x, y + 2, "  ", CS_DIM);
-		char escBuf[32];
-		std::snprintf(escBuf, sizeof(escBuf), "%d/%d spreads", escCount, pd.bugPoolSize);
-		gr.text(x, y + 2, escBuf, escCount > 0 ? CS_ACCENT : CS_DIM);
 		if (ui.game.stats().level[0] >= 2 || ui.game.stats().level[1] >= 2 ||
 		    ui.game.stats().level[2] >= 2) {
 			// Say the quiet part: which of your skills this project rewards.
@@ -683,6 +681,14 @@ static void drawSummary(Ui &ui) {
 			gr.text(60, y, buf, CS_DIM);
 		} else {
 			gr.text(60, y, "clean", CS_BRIGHT);
+		}
+		// A close call reads as a close call, not just a slower time. (spec:
+		// GAME_DESIGN_AUDIT.md, trait 3)
+		if (r.maxExtraPerProject[i] >= ui.game.config().escalationCap &&
+		    ui.game.config().telegraphs) {
+			gr.textClipped(2, y + 1, COLS - 4,
+			               "a bug spread all the way before you got to it",
+			               CS_ACCENT);
 		}
 	}
 

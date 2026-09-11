@@ -278,18 +278,196 @@ made of" thread next, rather than a half-answered question. Full writeup:
 
 ---
 
-## Current baseline — deadline 12, telegraphs on, cap 2, bug stakes vary (n = 20 000)
+## Iteration 8 — the tie rate was never about sequencing
+
+Iterations 6 and 7 both targeted `DECISION`/tie rate through the lens of
+"threats should be asymmetric" (bug stakes, then board size) and both,
+honestly measured, did nothing to it. Before trying a third mechanical
+lever, this iteration asks a more basic question the harness had never
+actually answered: **when two buttons tie, why?**
+
+Added two small counters to `sim/main.cpp` (kept permanently, not a
+one-off script): at every measured turn, bucket by how many *unfixed*
+bugs on the board still escalate (0/1/2), and, among tied turns
+specifically, whether every unfixed bug's category is already known
+(`revealed`) or at least one is still genuinely uncertain.
+
+**Result, `perfect`, n = 20 000:**
+
+    tie rate by unfixed-escalating-bugs-on-board:
+      0-escalating 41.8%  (n=113839)
+      1-escalating 36.9%  (n=45183)
+      2-escalating 95.9%  (n=4172)
+    of tied turns: 0.0% pure sequencing (all bugs already known)
+                   100.0% a genuine symmetric guess
+
+Two things, both the opposite of what iterations 6/7 assumed:
+
+1. **Escalation symmetry does not break ties, it *deepens* them.** A board
+   where *both* remaining bugs escalate identically ties **95.9%** of the
+   time — the highest of the three buckets, not the lowest. That's the
+   correct direction once you think it through: if both bugs get worse at
+   the same rate either way, delaying either one is a mirror image of
+   delaying the other, which is *more* symmetric, not less. The board that
+   should matter most for sequencing — exactly one bug escalating — ties
+   the *least* (36.9%), but that's still over a third of those turns, not
+   near zero.
+
+2. **Every strategy that plays sensibly (`lay` through `perfect`) shows
+   0.0–1.3% of its ties as "pure sequencing" — turns where both bugs'
+   categories are already known and the turn still ties anyway.**
+   Practically all of it is the other bucket: **a bug whose true category
+   is still genuinely uncertain, where two or more tools are equally
+   likely to be right.** `random` is the outlier (30.3% pure sequencing),
+   because it's the one strategy that reaches board states no sensible
+   player would leave a bug in — not a counterexample, a sanity check that
+   the instrument is measuring something real.
+
+**What this means, corrected:** the ~40–60% tie rate was never evidence
+against trait 1 (asymmetric threats/sequencing) at all. It's trait 2 —
+honest, front-loaded uncertainty — showing up exactly where it's supposed
+to: when the player genuinely cannot tell two categories apart yet, any of
+the equally-likely tools *is* equally good, and that is not a design flaw,
+it's the design working. This also *retroactively* explains, cleanly, why
+iterations 6 and 7 both failed to move `DECISION`: neither bug-need
+variance nor a third bug touches category-prior symmetry at all, so
+neither could ever have worked, regardless of how well either was
+executed. Full reasoning, and what it means for trait 1's score, in
+[GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md).
+
+**Not changed as a result of this**: no config, no content, no balance
+number. This iteration corrects a diagnosis, not a tuning. The counters
+stay in the harness so this stops being re-litigated by feel next time.
+
+---
+
+## Iteration 9 — escalation rate varies too, and it moves exactly where predicted
+
+Iteration 8 corrected the diagnosis: ties are ~100% category-prior symmetry,
+not bug-pairing symmetry. But it also surfaced a real, narrower prediction
+worth testing: a board where *both* remaining bugs escalate ties the most
+of any bucket (95.9%, n≈4200) — not because escalation causes ties, but
+because two identically-escalating bugs are, in that specific case, a
+mirror image of each other. If that's right, breaking the *symmetry between
+the two escalation rates* — not whether they escalate — should move that
+one bucket and nothing else.
+
+**Change**: `BugDefinition` gained `escalationRate` (0 = the milestone
+default of 1 unit/turn, else an override), mirroring how `baseNeed` already
+overrides `progressToFix`. One of each project's two escalating bugs was
+set to rate 2 — maxes out in a single turn of neglect instead of two —
+chosen for narrative fit with bugs that already read as sudden
+(`libft_use_after_free`: "crashes on the third call"; `gnl_quadratic`:
+"slows to a crawl, and then it stops"; `printf_short_write`: "cut short").
+`escalateOthers`, `searchIdeal`, and `EncounterSolver::escalate` all now
+apply a per-bug rate (capped at `escalationCap`, same as before) instead of
+a hardcoded `+1`. The encounter panel distinguishes it: a fast bug reads
+"!! spreads FAST if you work elsewhere" instead of the plain warning.
+
+**Result, exactly as predicted, nowhere else:**
+
+    perfect, before (iteration 8):  2-escalating tie 95.9%  (n=4172, all same-rate)
+    perfect, after:                 2-escalating tie 93.9%  (n=4247, all different-rate)
+
+Because each project pool has exactly two escalating bugs, a "both
+escalate" board is *always* that project's specific pair — and since
+exactly one of each pair is now fast, every such board went from
+same-rate to different-rate, not just some of them. The tie rate in that
+bucket dropped by 2 points; every other bucket, and the overall
+`obvious/tie/DECISION` split, moved by nothing outside noise (58.2/41.8/0.0,
+identical to before) — correctly, since this change doesn't touch category
+priors, which iteration 8 showed is where the rest of the tie rate lives.
+
+**Fairness and balance, unaffected**: win rates across all eight strategies
+stayed within ~1 point of the pre-change baseline with *no* deadline
+retune needed (unlike iteration 6) — makes sense, since the total worst-case
+escalation penalty (`escalationCap`) is unchanged, only *how fast* it's
+reached. Tool balance, autopilot punishment, and 125/125 rates all held.
+
+**Verdict**: small, honest, fully-explained. This is not a fix for the
+overall tie rate — iteration 8 already established that lever mostly
+doesn't exist without fighting trait 2 — but it is a real, correctly-scoped
+win for trait 1 specifically (asymmetric threat *shape*, not asymmetric
+threat *presence*), achieved by adding one more independent axis to a
+mechanic that already existed, with no balance cost. Kept.
+
+---
+
+## Iteration 10 — is "stack to Lv3" ever actually the right call?
+
+Trait 4 (compounding choices) has been the audit's other joint-lowest score
+alongside trait 1, and hadn't been tested this pass. The specific question:
+with exactly two upgrades and three skills, is "spread to two different
+Lv2s" vs "stack one skill to Lv3" a genuine choice, or does one side always
+win?
+
+**First signal, structural.** `idealDaysFor`/`bestLine` — the full-knowledge
+cost model behind every "optimal play" measurement in this file — cannot
+see Lv3's value *at all*: `progressFor()` treats Lv2 and Lv3 identically
+(`level >= 2`), and the model has no representation of `wrongCommands` or
+`lv3RevealsCategory`. Asking "does `perfect` ever stack" is not a fair test
+of Lv3's worth — it's structurally invisible to that model, by
+construction, regardless of its real value. (`perfect`'s measured 6.1%
+"stacked" rate is consistent with pure tie-breaking artifacts, not genuine
+preference — the loop that picks an upgrade favors the lowest skill index
+on an exact tie, and Lv3 has no real weight in that tie either way.)
+
+**Real test**: added two harness-only strategies, `coder-expert-stack` and
+`lay-expert-stack` — identical to `coder-expert`/`lay-expert`, except the
+second upgrade is forced to stack the first skill to Lv3 instead of
+spreading. This measures *actual, uncertain* play, not the idealized model.
+
+    coder-expert        win 95.3%
+    coder-expert-stack  win 89.4%   (-5.9 points)
+    lay-expert          win 67.6%
+    lay-expert-stack    win 63.2%   (-4.4 points)
+
+**Stacking loses, for both player types, every time measured.** Not a
+tie, not context-dependent in these 20 000-run samples — a clear, one-
+directional penalty. The gap is smaller for the less-informed player
+(-4.4 vs -5.9), consistent with the passive's information being worth
+relatively more to someone who reads fewer symptoms correctly — but it's
+still a net loss for them too, not a break-even or a win. A genuine
+trade-off would favor stacking in at least *some* tested condition; this
+doesn't.
+
+**Is this a bug, or working as designed?** The upgrade screen's own copy
+already frames the choice honestly: Lv2 is "the biggest single saving in
+the game," Lv3 "buys information instead of speed" (`app.cpp:drawUpgrade`)
+— the original design never claimed Lv3 competes on speed. That's a real,
+stated design intent, not an oversight this iteration is correcting. What
+the measurement adds is the missing other half: that copy *implies* a
+two-sided trade (speed vs. information, pick your poison), but the data
+shows it's one-sided in practice — the "poison" is never worth picking
+over the alternative, for either player type tested. Whether that's
+acceptable (a deliberately weaker, safety-flavored option some players
+might still enjoy taking) or worth tightening (buffing Lv3 so it
+genuinely wins in *some* real situation) is a design call this iteration
+is not making unilaterally — see GAME_DESIGN_AUDIT.md for the reasoning
+and why a blind buff wasn't attempted without a much more careful pass.
+
+**Kept**: both `-stack` strategies stay in the harness (clearly commented
+as diagnostic, not real player archetypes) so any future Lv3 rebalance
+can be measured with the same before/after rigor immediately, rather than
+needing this scaffolding rebuilt.
+
+---
+
+## Current baseline — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 | strategy | win | avg days | floor | over perfect | repeats button |
 | --- | --- | --- | --- | --- | --- |
-| random | 0.0% | 11.00 | 9 | +4.25 | 16.7% |
-| stubborn | 0.1% | 10.00 | 7 | +1.85 | 87.6% |
+| random | 0.0% | 11.00 | 9 | +4.25 | 16.8% |
+| stubborn | 0.1% | 10.10 | 7 | +1.95 | 87.6% |
 | one-note | 0.0% | 9.00 | 9 | +1.00 | 87.9% |
-| lay | 44.3% | 10.61 | 6 | +2.92 | 32.7% |
-| lay-expert | 67.2% | 10.21 | 6 | +2.38 | 23.1% |
-| coder | 77.8% | 10.23 | 6 | +2.26 | 35.2% |
-| coder-expert | 95.0% | 9.63 | 6 | +1.55 | 28.5% |
+| lay | 42.6% | 10.60 | 6 | +2.90 | 33.5% |
+| lay-expert | 67.6% | 10.20 | 6 | +2.36 | 23.2% |
+| coder | 76.9% | 10.28 | 6 | +2.31 | 35.7% |
+| coder-expert | 95.3% | 9.63 | 6 | +1.55 | 28.5% |
 | **perfect** | **100.0%** | 8.16 | 6 | +0.00 | 26.5% |
+
+(All within ~1–2 points of iteration 6's baseline — see iteration 9 above;
+no deadline retune was needed this time.)
 
 - **Fairness holds**: `perfect` clears 100.0% of 20 000 runs.
 - **Autopilot is punished**: `one-note` and `stubborn` both ≈0%, and both
@@ -313,7 +491,7 @@ made of" thread next, rather than a half-answered question. Full writeup:
 
 | # | trait | score | why |
 | --- | --- | --- | --- |
-| 1 | Meaningful decisions | **3** | Measured: ~58% of turns have one dominant button, ~42% are exact ties, 0.0% are close. Real decisions are at the run level (upgrade 100%, order 40–53%) and in sequencing escalating bugs. Iterations 6 (bug stakes) and 7 (3-bug board) both tried to move the 0.0% figure from inside the encounter and, honestly measured, neither did — see [GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md). **Still lowest; the cost model itself, not the board, looks like the actual ceiling.** |
+| 1 | Meaningful decisions | **3** | Measured: ~58% of turns have one dominant button, ~42% are exact ties, 0.0% are close. Iteration 8 traced the tie rate to its actual source: 0.0–1.3% of ties are "both bugs already known and it still ties" (pure sequencing); ~100% are a bug whose category is still genuinely uncertain, where several tools are honestly equally likely. That is trait 2 working correctly, not trait 1 failing — it also explains why iterations 6 and 7 couldn't have moved this number, since neither touches category-prior symmetry. Real decisions are at the run level (upgrade 100%, order 40–53%) and in sequencing escalating bugs, which resolve **without a single tie** once both bugs are known. See [GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md). |
 | 2 | Clarity | 4 | Symptoms and buttons share one vocabulary; eliminations are stated in plain language under the authentic output; candidate sets and telegraphs are on the panel. Untested on an actual human. |
 | 3 | Feedback | 4 | Real tool output, typewriter, screen shake, stepped bars, per-project voices. No audio yet. |
 | 4 | Tension | 3 | The bar goes amber in the last two days and the blackhole screen lands. But I have not verified that the last day *feels* different from the first. |

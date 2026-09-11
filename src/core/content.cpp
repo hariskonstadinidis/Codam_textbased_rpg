@@ -200,6 +200,13 @@ const char *voiceOnFix(Voice v) {
 //                    the programmer, and is where run-to-run variance lives.
 //
 //  Balance of tiers is a tuned number, not an accident -- see TUNING.md.
+//
+//  Three bugs (one per project) end each initializer with `, 0, 2`: the
+//  first 0 leaves baseNeed at the milestone default, the 2 makes them
+//  escalate twice as fast as the default rate -- one turn of neglect
+//  already maxes them out, instead of two.  A "fast" escalator and a
+//  "slow" one now read as genuinely different threats, not just present
+//  vs absent -- see GAME_DESIGN_AUDIT.md, trait 1.
 // ============================================================================
 
 static const BugDefinition kBugs[] = {
@@ -229,7 +236,7 @@ static const BugDefinition kBugs[] = {
  "==4242==  Address 0x4a8c040 is 0 bytes inside a block of size 16 free'd\n"
  "==4242==    at 0x484B27F: free (vg_replace_malloc.c:872)\n"
  "==4242==    by 0x1092B1: ft_lstdelone (ft_lstdelone.c:20)",
- "ft_lstdelone stops handing back a pointer it already gave away."},
+ "ft_lstdelone stops handing back a pointer it already gave away.", 0, 2},
 
 {"libft_lst_recursion", CAT_RUN, READ_PLAIN, CAT_RUN, false,
  "Two functions in the code call each other, and neither one ever stops.",
@@ -303,7 +310,7 @@ static const BugDefinition kBugs[] = {
  "$1 = 1048576\n"
  "(gdb) print len\n"
  "$2 = 1048577",
- "The stash is trimmed each pass instead of being rejoined whole."},
+ "The stash is trimmed each pass instead of being rejoined whole.", 0, 2},
 
 {"gnl_read_return", CAT_SYS, READ_TECHNICAL, CAT_SYS, false,
  "With BUFFER_SIZE set to 1 it works. Set to 42 it loses characters.",
@@ -368,7 +375,7 @@ static const BugDefinition kBugs[] = {
  "write(1, \"\", 0)                          = 0\n"
  "exit_group(0)                           = ?\n"
  "+++ exited with 0 +++",
- "It writes the rest of the buffer instead of assuming it all went out."},
+ "It writes the rest of the buffer instead of assuming it all went out.", 0, 2},
 
 {"printf_unbuffered", CAT_SYS, READ_PLAIN, CAT_SYS, false,
  "It bothers the machine once for every single character it prints.",

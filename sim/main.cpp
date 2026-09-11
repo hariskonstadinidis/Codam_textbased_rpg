@@ -153,22 +153,32 @@ enum StratId {
 	S_LAYEXPERT,   // plain symptoms only, plays the encounter optimally
 	S_CODER,       // reads every symptom, plays greedily
 	S_CODEEXPERT,  // reads every symptom, plays the encounter optimally
+	S_CODEEXPERT_STACK, // TEMPORARY (trait 4 A/B, see GAME_DESIGN_AUDIT.md):
+	                    // coder-expert, but forces the second upgrade to
+	                    // stack the first skill to Lv3 instead of spreading.
+	S_LAYEXPERT_STACK,  // same forced stack, but for the less-informed player
+	                    // (lay-expert), who benefits more from Lv3's passive.
 	S_PERFECT,     // knows every category outright
 	S_COUNT
 };
 
 static const char *kStratName[S_COUNT] = {
 	"random", "stubborn", "one-note", "lay", "lay-expert",
-	"coder", "coder-expert", "perfect"
+	"coder", "coder-expert", "coder-expert-stack", "lay-expert-stack", "perfect"
 };
 
 static bool readsSymptoms(StratId s) {
-	return s == S_CODER || s == S_CODEEXPERT || s == S_PERFECT;
+	return s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK || s == S_PERFECT;
+}
+
+static bool forcesStack(StratId s) {
+	return s == S_CODEEXPERT_STACK || s == S_LAYEXPERT_STACK;
 }
 
 struct StratMemory {
 	int lockedBug  = -1;   // stubborn only
 	int lockedTool = -1;
+	int firstUpgrade = -1; // S_CODEEXPERT_STACK only
 };
 
 // How much of a project's pool sits in each category -- the only thing you
@@ -287,7 +297,8 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 	}
 
 	if (g.phase() == PHASE_PROJECT_SELECT) {
-		if (s == S_CODER || s == S_CODEEXPERT || s == S_LAYEXPERT) {
+		if (s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK ||
+		    s == S_LAYEXPERT || s == S_LAYEXPERT_STACK) {
 			// Play to your strength: open the project most likely to be full
 			// of the thing you are already good at.
 			int bestP = g.projectsRemaining()[0];
@@ -307,7 +318,15 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 	}
 
 	if (g.phase() == PHASE_UPGRADE) {
-		if (s == S_CODER || s == S_CODEEXPERT || s == S_LAYEXPERT) {
+		if (forcesStack(s) && mem.firstUpgrade >= 0 &&
+		    g.stats().level[mem.firstUpgrade] < g.config().maxLevel) {
+			// TEMPORARY (trait 4 A/B): force the second upgrade to stack the
+			// first skill to Lv3 instead of spreading to a fresh one.
+			Action a; a.kind = ACT_UPGRADE; a.skill = mem.firstUpgrade;
+			return a;
+		}
+		if (s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK ||
+		    s == S_LAYEXPERT || s == S_LAYEXPERT_STACK) {
 			// Upgrade whichever Lv1 skill the projects you have left are most
 			// likely to demand.
 			unsigned mask = 0;
@@ -324,6 +343,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 				if (score > bestW) { bestW = score; bestS = c; }
 			}
 			Action a; a.kind = ACT_UPGRADE; a.skill = (bestS < 0 ? 0 : bestS);
+			if (forcesStack(s)) mem.firstUpgrade = a.skill;
 			return a;
 		}
 		if (s == S_ONENOTE || s == S_LAY || s == S_STUBBORN) {
@@ -367,8 +387,8 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 		return a;
 	}
 
-	if (s == S_LAYEXPERT)  return solverCommand(g, false);
-	if (s == S_CODEEXPERT) return solverCommand(g, true);
+	if (s == S_LAYEXPERT || s == S_LAYEXPERT_STACK) return solverCommand(g, false);
+	if (s == S_CODEEXPERT || s == S_CODEEXPERT_STACK) return solverCommand(g, true);
 	return pickCommandByValue(g, readsSymptoms(s));
 }
 
@@ -391,6 +411,23 @@ struct Stats {
 	long long grade125 = 0, gradePass = 0;
 	long long perfectSum = 0;
 	long long overPerfect = 0;   // days spent above the run's own perfect line
+	// Diagnostic only (see GAME_DESIGN_AUDIT.md): is the tie rate explained
+	// by boards where no unfixed bug escalates -- provably order-invariant
+	// regardless of anything else -- rather than by category symmetry?
+	long long turnsByEsc[3] = {0, 0, 0}, tieByEsc[3] = {0, 0, 0};
+	// Finer cut on tie turns specifically: is every unfixed bug's category
+	// already known (a pure sequencing tie) or does at least one still carry
+	// a genuinely symmetric prior (an honest guess, not a sequencing wash)?
+	long long tieAllRevealed = 0, tieSomeUncertain = 0;
+	// Of turns with exactly two unfixed escalating bugs: same escalation
+	// rate (index 0) vs different (index 1).  Tests whether giving bugs
+	// independent escalation rates actually breaks the symmetry of a
+	// both-escalating pairing (see GAME_DESIGN_AUDIT.md, trait 1).
+	long long turnsEsc2ByRate[2] = {0, 0}, tieEsc2ByRate[2] = {0, 0};
+	// Trait 4: across both upgrade picks in a run, is stacking one skill to
+	// Lv3 ever actually chosen, or does spreading to two different skills
+	// always win? See GAME_DESIGN_AUDIT.md, trait 4.
+	long long upgradeRuns = 0, upgradeStacked = 0;
 };
 
 static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
@@ -403,6 +440,7 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 	StratMemory mem;
 	int lastTool = -1, lastBug = -1, lastProject = -1;
 	unsigned toolsUsedHere = 0;
+	int upgradePicks[2] = {-1, -1}, upgradeCount = 0;
 
 	int guard = 0;
 	while (!g.runOver() && guard++ < 400) {
@@ -417,9 +455,38 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 				if (tc.obvious) st.obvious++;
 				if (tc.tie)     st.tie++;
 				if (tc.close)   st.close++;
+
+				int escUnfixed = 0;
+				bool allRevealed = true;
+				int escRates[4], escRateCount = 0;
+				for (int b = 0; b < g.encounter().bugCount; ++b) {
+					const BugState &bs = g.encounter().bugs[b];
+					if (bs.fixed) continue;
+					const BugDefinition &bd = bugDef(bs.def);
+					if (bd.escalates) {
+						escUnfixed++;
+						escRates[escRateCount++] = bugEscalationRate(g.config(), bd);
+					}
+					if (!bs.revealed) allRevealed = false;
+				}
+				escUnfixed = std::min(escUnfixed, 2);
+				st.turnsByEsc[escUnfixed]++;
+				if (tc.tie) {
+					st.tieByEsc[escUnfixed]++;
+					if (allRevealed) st.tieAllRevealed++;
+					else             st.tieSomeUncertain++;
+				}
+				// Precise cut on the 2-escalating bucket: does the tie rate
+				// differ when the two escalating bugs share a rate vs. not?
+				if (escRateCount == 2) {
+					const bool sameRate = escRates[0] == escRates[1];
+					st.turnsEsc2ByRate[sameRate ? 0 : 1]++;
+					if (tc.tie) st.tieEsc2ByRate[sameRate ? 0 : 1]++;
+				}
 			}
 		}
 		Action a = chooseAction(s, g, rng, mem);
+		if (a.kind == ACT_UPGRADE && upgradeCount < 2) upgradePicks[upgradeCount++] = a.skill;
 		if (a.kind == ACT_COMMAND) {
 			st.toolUse[a.tool]++;
 			if (g.encounter().project != lastProject) {
@@ -449,6 +516,10 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 	if (lastProject >= 0) {
 		st.encounters++;
 		st.distinctToolSum += __builtin_popcount(toolsUsedHere);
+	}
+	if (upgradeCount == 2) {
+		st.upgradeRuns++;
+		if (upgradePicks[0] == upgradePicks[1]) st.upgradeStacked++;
 	}
 	st.runs++;
 	st.perfectSum += g.perfectDays();
@@ -515,6 +586,36 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 		            100.0 * s.tie / s.turns,
 		            100.0 * s.close / s.turns,
 		            s.marginSum / s.turns);
+	if (s.turns) {
+		std::printf("               tie rate by unfixed-escalating-bugs-on-board:");
+		for (int k = 0; k < 3; ++k) {
+			if (s.turnsByEsc[k] == 0) continue;
+			std::printf("  %d-escalating %4.1f%% (n=%lld)", k,
+			            100.0 * s.tieByEsc[k] / s.turnsByEsc[k], s.turnsByEsc[k]);
+		}
+		std::printf("\n");
+		const long long tieTotal = s.tieAllRevealed + s.tieSomeUncertain;
+		if (tieTotal)
+			std::printf("               of tied turns: %4.1f%% pure sequencing "
+			            "(all bugs already known)   %4.1f%% a genuine symmetric guess\n",
+			            100.0 * s.tieAllRevealed / tieTotal,
+			            100.0 * s.tieSomeUncertain / tieTotal);
+		if (s.turnsEsc2ByRate[0] || s.turnsEsc2ByRate[1]) {
+			std::printf("               2-escalating tie rate:");
+			if (s.turnsEsc2ByRate[0])
+				std::printf("  same rate %4.1f%% (n=%lld)",
+				            100.0 * s.tieEsc2ByRate[0] / s.turnsEsc2ByRate[0], s.turnsEsc2ByRate[0]);
+			if (s.turnsEsc2ByRate[1])
+				std::printf("  different rate %4.1f%% (n=%lld)",
+				            100.0 * s.tieEsc2ByRate[1] / s.turnsEsc2ByRate[1], s.turnsEsc2ByRate[1]);
+			std::printf("\n");
+		}
+	}
+	if (s.upgradeRuns)
+		std::printf("               upgrades: stacked one skill to Lv3 in %4.1f%% of runs   "
+		            "spread across two skills in %4.1f%%\n",
+		            100.0 * s.upgradeStacked / s.upgradeRuns,
+		            100.0 * (s.upgradeRuns - s.upgradeStacked) / s.upgradeRuns);
 	(void)cfg;
 }
 

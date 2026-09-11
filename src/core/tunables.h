@@ -27,6 +27,10 @@ struct Config {
 	// Set to 0 to play the game without telegraphs at all.
 	bool telegraphs          = true;
 	int  escalationCap       = 2;
+	// Default units of extra need added per turn of neglect, for a bug that
+	// escalates.  A few bugs are authored faster (see BugDefinition), so a
+	// second, independent race-vs-slog axis exists alongside baseNeed.
+	int  escalationRate      = 1;
 
 	// --- Skills (spec 5) -------------------------------------------------
 	int  maxLevel            = 3;

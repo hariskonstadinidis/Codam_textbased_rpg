@@ -73,10 +73,11 @@ private:
 	void  escalateOthers(int spared);
 	int   needOf(const BugState &b) const;
 	// Fewest command-days to clear the remaining `n` (one entry per bug),
-	// given each bug's progress gain and whether it escalates.  Works for any
-	// board size, not just two -- see GAME_DESIGN_AUDIT.md, "bugs per board".
+	// given each bug's progress gain and its escalation rate (0 = doesn't
+	// escalate).  Works for any board size, not just two -- see
+	// GAME_DESIGN_AUDIT.md, "bugs per board".
 	int   searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<int> &gain,
-	                  const std::vector<bool> &esc, std::vector<int> &memo,
+	                  const std::vector<int> &escRate, std::vector<int> &memo,
 	                  int nBucket, int eBucket) const;
 	void  doEvaluate();
 	void  doUpgrade(int skill);
