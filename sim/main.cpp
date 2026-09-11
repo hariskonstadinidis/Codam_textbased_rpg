@@ -114,10 +114,10 @@ static const double kCloseBand = 0.35; // days
 static TurnClass measureTurn(const Game &g, bool readsSymptoms) {
 	SolverSetup setup = setupFor(g, readsSymptoms);
 	EncounterSolver solver(setup);
-	const EncounterState &e = g.encounter();
+	StateVec r, e, m;
+	initialState(g, setup, r, e, m);
 	std::vector<ActionValue> av;
-	solver.actions(setup.need[0], setup.need[1], setup.escalated[0], setup.escalated[1],
-	               maskOf(e.bugs[0]), maskOf(e.bugs[1]), av);
+	solver.actions(r, e, m, av);
 
 	TurnClass tc = {0.0, 0, false, false, false};
 	if (av.empty()) return tc;
@@ -205,17 +205,16 @@ static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient =
 	if (omniscient) {
 		// Collapse the prior onto the truth: the perfect player knows.
 		const EncounterState &ee = g.encounter();
-		for (int a2 = 0; a2 < CAT_COUNT; ++a2)
-			for (int d2 = 0; d2 < CAT_COUNT; ++d2)
-				setup.jointPrior[a2][d2] =
-					(a2 == bugDef(ee.bugs[0].def).category &&
-					 d2 == bugDef(ee.bugs[1].def).category) ? 1.0 : 0.0;
+		for (int b = 0; b < ee.bugCount; ++b) {
+			for (int c = 0; c < CAT_COUNT; ++c) setup.q[b][c] = 0.0;
+			setup.q[b][bugDef(ee.bugs[b].def).category] = 1.0;
+		}
 	}
 	EncounterSolver solver(setup);
-	const EncounterState &e = g.encounter();
+	StateVec r, e, m;
+	initialState(g, setup, r, e, m);
 	std::vector<ActionValue> av;
-	solver.actions(setup.need[0], setup.need[1], setup.escalated[0], setup.escalated[1],
-	               maskOf(e.bugs[0]), maskOf(e.bugs[1]), av);
+	solver.actions(r, e, m, av);
 	Action a; a.kind = ACT_COMMAND; a.bug = 0; a.tool = 0;
 	double best = 1e18;
 	for (size_t i = 0; i < av.size(); ++i)

@@ -93,43 +93,61 @@ int Game::progressFor(int category) const {
 
 // Fewest command-days to clear a board, knowing every category, playing the
 // order optimally.  Escalation means this is a search rather than a sum.
-int Game::searchIdeal(int n0, int n1, int e0, int e1, const int gain[2],
-                      const bool esc[2], int *memo) const {
-	if (n0 <= 0 && n1 <= 0) return 0;
-	const int cap = cfg_.escalationCap;
-	const int key = (((n0 + 1) * 8 + (n1 + 1)) * (cap + 1) + e0) * (cap + 1) + e1;
+// Generalized over any number of simultaneous bugs (see
+// GAME_DESIGN_AUDIT.md, "bugs per board") -- at two bugs this reproduces the
+// original hand-written two-bug search exactly, entry for entry.
+int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<int> &gain,
+                      const std::vector<bool> &esc, std::vector<int> &memo,
+                      int nBucket, int eBucket) const {
+	bool any = false;
+	for (int x : n) if (x > 0) any = true;
+	if (!any) return 0;
+
+	size_t key = 0;
+	for (int x : n) key = key * static_cast<size_t>(nBucket) + static_cast<size_t>(std::min(x, nBucket - 1));
+	for (int x : e) key = key * static_cast<size_t>(eBucket) + static_cast<size_t>(std::min(x, eBucket - 1));
 	if (memo[key] >= 0) return memo[key];
 	memo[key] = kBigNumber;
+
 	int best = kBigNumber;
-	const int n[2] = {n0, n1};
-	for (int i = 0; i < 2; ++i) {
+	const int cap = cfg_.escalationCap;
+	for (size_t i = 0; i < n.size(); ++i) {
 		if (n[i] <= 0) continue;
-		int nn[2] = {n0, n1};
-		int ne[2] = {e0, e1};
-		nn[i] -= gain[i];
-		const int j = 1 - i;
-		if (nn[j] > 0 && esc[j] && ne[j] < cap && cfg_.telegraphs) { nn[j]++; ne[j]++; }
-		best = std::min(best, 1 + searchIdeal(nn[0], nn[1], ne[0], ne[1], gain, esc, memo));
+		std::vector<int> nn = n, ne = e;
+		nn[i] = std::max(0, n[i] - gain[i]);
+		if (cfg_.telegraphs) {
+			for (size_t j = 0; j < n.size(); ++j) {
+				if (j == i) continue;
+				if (nn[j] > 0 && esc[j] && ne[j] < cap) { nn[j]++; ne[j]++; }
+			}
+		}
+		best = std::min(best, 1 + searchIdeal(nn, ne, gain, esc, memo, nBucket, eBucket));
 	}
 	memo[key] = best;
 	return best;
 }
 
 int Game::idealDaysFor(int project, const PlayerStats &st) const {
-	int gain[2] = {1, 1};
-	bool esc[2] = {false, false};
-	int need[2] = {cfg_.progressToFix, cfg_.progressToFix};
-	for (int i = 0; i < 2 && i < cfg_.bugsPerBoard; ++i) {
+	const int nb = cfg_.bugsPerBoard;
+	std::vector<int>  gain(nb), need(nb), e0(nb, 0);
+	std::vector<bool> esc(nb);
+	for (int i = 0; i < nb; ++i) {
 		const BugDefinition &bd = bugDef(drawn_[project][i]);
 		if (projectDef(project).toolDisabled[bd.category]) return kBigNumber;
 		gain[i] = st.level[bd.category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
 		esc[i]  = bd.escalates;
 		need[i] = bugBaseNeed(cfg_, bd);
 	}
-	const int cap = cfg_.escalationCap;
-	std::vector<int> memo(static_cast<size_t>(10 * 8 * (cap + 1) * (cap + 1)) + 16, -1);
-	return searchIdeal(need[0], need[1], 0, 0,
-	                   gain, esc, memo.data()) + cfg_.evalCostOnPass;
+	// A bug's progress-remaining never exceeds baseNeed + escalationCap, and
+	// nBucket is sized with headroom above that; eBucket exactly spans
+	// [0, escalationCap].  Keeping the memo sized to the board in play (not a
+	// fixed worst case) is what keeps this cheap even though it is now
+	// generic over board size.
+	const int nBucket = 8, eBucket = cfg_.escalationCap + 1;
+	size_t memoSize = 1;
+	for (int i = 0; i < nb; ++i) memoSize *= static_cast<size_t>(nBucket) * static_cast<size_t>(eBucket);
+	std::vector<int> memo(memoSize, -1);
+	return searchIdeal(need, e0, gain, esc, memo, nBucket, eBucket) + cfg_.evalCostOnPass;
 }
 
 int Game::bestLine(PlayerStats st, unsigned mask, int upgradesLeft) const {

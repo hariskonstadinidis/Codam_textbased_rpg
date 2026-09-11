@@ -301,9 +301,13 @@ In priority order, with the reasoning that ranks them:
    — §6.)*
 3. **Rearchitect the exact solver for a 3-bug board.** Highest conceptual
    alignment with trait 1 (more simultaneous threats is the most direct way
-   ITB/FTL/DD create triage), but high cost and, per this iteration's
-   finding, the actual instrument needed to prove it works safely doesn't
-   exist yet. Not attempted this pass — see §8.
+   ITB/FTL/DD create triage) — attempted in a follow-up pass, solver
+   rearchitected and correctness-verified. The hypothesis it was built to
+   test — that more simultaneous bugs would produce finer-grained,
+   in-between decision margins — was **falsified by direct measurement**,
+   not left untested: `DECISION` stayed at exactly 0.0% at three bugs too.
+   Not shipped as the default; see §6/§8 for the full result and what it
+   implies about the actual ceiling.
 
 ---
 
@@ -369,9 +373,10 @@ anyway**, because it's free content variety, it gives escalation-timing
 choices real day-cost weight (previously a fixed, capped +1 that never
 differentiated), and — once the deadline was retuned — every fairness/
 balance metric in TUNING.md holds within ~2 points of the pre-change
-baseline (full comparison table in TUNING.md, "Iteration 6"). The genuine
-fix for the `DECISION` metric is §8 item 1, deliberately not attempted this
-pass.
+baseline (full comparison table in TUNING.md, "Iteration 6"). A follow-up
+pass tried the other obvious lever (three bugs instead of two — Change 3
+below) and it didn't move `DECISION` either; see §8 for what that implies
+about where the real fix would have to live.
 
 ### Change 2 — Escalation risk surfaced at project select
 
@@ -401,11 +406,57 @@ human-facing screen was behind them).
 
 **Tuning parameters**: none.
 
+### Change 3 — 3-bug board: built, measured, and deliberately not shipped
+
+This was §8's own top-ranked remaining opportunity from the first pass of
+this audit, followed up rather than left as a suggestion. Full log in
+TUNING.md, "Iteration 7" — summarized here because it changes what this
+document can honestly claim about trait 1.
+
+**Problem being solved**: the same one Change 1 targeted and didn't move —
+trait 1, measured as `DECISION` (close, genuinely contestable turns)
+sitting at exactly 0.0% of all turns. The hypothesis: two simultaneous bugs
+is too small a combinatorial space to produce an in-between margin; three
+should do better, the same way ITB/FTL/DD's multi-threat boards do.
+
+**What was built**: both solvers this game's fairness claims depend on were
+generalized from a hard-coded 2-bug state to a real N-bug one —
+`Game::searchIdeal` (the deterministic search behind the "perfect line" a
+player is actually scored against) and `EncounterSolver` (the probabilistic
+expectiminimax behind `lay-expert`/`coder-expert`/the turn-quality metric
+itself). Both were regression-tested to reproduce the pre-change 2-bug
+numbers bit-for-bit before a single 3-bug number was trusted. One real bug
+was caught in the process (a self-loop from testing an already-ruled-out
+category, recursing forever — AddressSanitizer found it as a stack overflow
+in under a minute; without that check it would have shipped as a silent
+hang). The raylib UI's encounter screen was generalized to draw N bug
+panels (input handling for bug selection was already generic — `c >= '1' &&
+c <= '0' + e.bugCount` in `app.cpp:handleInput` needed no change at all).
+
+**Result, measured**: deadline retuned to 19 for fairness (`perfect` 100%).
+At three bugs, `DECISION` is **still exactly 0.0%** — not reduced,
+unmeasurably identical to two bugs. `tie` went *up* (59.2% vs 41.8%): a
+third simultaneous bug creates more ways for several buttons to be equally,
+exactly optimal, not more ways to be nearly-but-not-quite optimal. The
+hypothesis is falsified, not merely untested. Reasoning in TUNING.md
+iteration 7: every action costs exactly one integer day, so a real margin
+between two distinguishable plans is essentially always a whole day apart or
+exactly zero — that is a property of the cost model, not of board size.
+Two secondary traits did improve (project order now changes the perfect
+line 53.3% of the time, up from 39.7%; tool variety per encounter rose) —
+real, but not enough on their own to justify a meaningfully slower solver
+and a bigger board for a change whose stated purpose didn't land.
+
+**Decision**: `cfg_.bugsPerBoard` stays 2, `milestoneDeadline` stays 12
+(from Change 1). The generalized solver code is kept — it is correct,
+tested, reusable infrastructure regardless of this particular verdict, and
+`--bugs 3` is now a real, measurable experiment rather than a broken one for
+whoever picks up the "project order weighs more" thread next.
+
 ### Design options considered and rejected
 
 | Option | Why rejected |
 |---|---|
-| **Bugs per board 2→3** | Highest raw appeal for trait 1, but the exact solver (`sim/solver.h`) is hard-coded to a 2-bug state `(r0,r1,e0,e1,m0,m1)`. Testing `--bugs 3` against it collapsed every solver-driven strategy to ~0% win rate — not because 3-bug boards are unfair, but because the solver silently never plans for a third bug. Real implementation needs the solver rearchitected first (§8), which is a much larger, riskier change than "flip a config flag." |
 | **A second currency (stress/status)** | Exactly the kind of "add an unrelated subsystem C" the brief warns against; no evidence surfaced that this game specifically needs a second currency rather than better-differentiated use of the one it has (days). |
 | **Gambled/early evaluation** | The player always has perfect, visible information about whether a board is clear (progress bars). There is no genuine uncertainty to gamble on without first hiding that state, which would directly fight trait 2 (this game's strongest trait) to shore up trait 1. Rejected on that basis. |
 | **Stickiness bonus for repeating a tool** | Would counteract the measured, working "autopilot is punished" trait (`one-note`/`stubborn` both ≈0% win, TUNING.md) by rewarding the exact repetition pattern that trait exists to punish. |
@@ -416,7 +467,7 @@ human-facing screen was behind them).
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Bug stakes vary | 4 | 5 | 3 | 5 | 2 | 2 | **(4+5+3+5)/(2+2) = 4.25** |
 | Volatility hint at select | 2 | 2 | 1 | 3 | 1 | 1 | **(2+2+1+3)/(1+1) = 4.00** |
-| Bugs per board 2→3 | 5 | 5 | 4 | 4 | 5 | 4 | (5+5+4+4)/(5+4) = 2.00 |
+| Bugs per board 2→3 | 5 | 5 | 4 | 4 | 5 | 4 | predicted 2.00 — **measured result: engagement/strategic-depth on its actual target scored 0, not 5** (§6, Change 3); the formula's own inputs were optimistic until tested |
 
 The formula agrees with the qualitative call in §6: the two cheap,
 low-risk, reuse-what-exists changes score higher than the conceptually
@@ -455,9 +506,12 @@ this pass.
 
 ## 7. Expected Player Impact
 
-- **Decision density**: essentially unchanged, measured. This is the
-  headline honest finding of this pass — see §6. The real lever for this
-  metric is §8 item 1.
+- **Decision density**: unchanged, measured — twice now. Neither
+  differentiating bug stakes (Change 1) nor tripling the board size (Change
+  3) moved `DECISION` off exactly 0.0%. This is the headline honest finding
+  of this whole audit: the cost model (uniform, integer, one day per action)
+  looks like the actual ceiling on this metric, not board composition or
+  size. See §8 for what a genuine next attempt would need to change instead.
 - **Tension**: slightly increased inside encounters that draw a slog bug
   against a racing one — the player now has to weigh "grind the slow one
   down early" against "the fast one is about to spread," a trade-off that
@@ -468,11 +522,14 @@ this pass.
 - **Build diversity**: marginally increased — which category to level up
   now also has to weigh which of this run's bugs are slow, not only which
   category is numerically common in the remaining pool.
-- **Replayability**: marginally increased (more distinguishable board
-  states: 3 bugs now carry a "slow" tag, interacting with the existing 6
-  that carry an "escalates" tag, for more distinct pairings than before)
-  — but this is a minor content addition, not a systemic deepening.
-  §8 item 1 is where a real replayability gain would come from.
+- **Replayability**: marginally increased by Change 1 (more distinguishable
+  board states: 3 bugs now carry a "slow" tag, interacting with the existing
+  6 that carry an "escalates" tag) — a minor content addition, not a
+  systemic deepening. Change 3, had it shipped, would have added a
+  measurable amount here too (project order matters 53.3% of the time at
+  three bugs vs 39.7% at two) — the reason it wasn't shipped is that this
+  gain didn't come with the decision-density gain it was actually built for,
+  not that the gain isn't real.
 - **Emergent stories / "one more run"**: modestly served by Change 1 (a
   "the strlcpy one nearly got away from me because I was babysitting the
   other bug" story is now mechanically possible where it wasn't); not
@@ -482,16 +539,29 @@ this pass.
 
 ## 8. Remaining Opportunities
 
-- **HIGH VALUE — Rearchitect the exact solver for a 3-bug board, then
-  measure `bugsPerBoard = 3` properly.** This is where trait 1's real
-  payoff is: three simultaneous unknowns is a genuinely bigger combinatorial
-  triage problem than two, and it's the repo's own previously-open question
-  (`TUNING.md` §14 q2). Cost is real — the solver's state space and the
-  harness's `measureTurn`/`solverCommand` both need a third dimension, and
-  the whole deadline curve needs re-measurement from scratch, the same way
-  iteration 5 did for the 2-bug game. Do this before anything else on this
-  list; it is the only candidate here that could plausibly move the
-  `DECISION` metric that this iteration's change did not.
+- **DONE, FALSIFIED — Rearchitect the exact solver for a 3-bug board.**
+  This was this document's own top-ranked item in its first pass; it was
+  followed up rather than left as a suggestion (TUNING.md, iteration 7; §6,
+  Change 3). The solver was correctly generalized and the specific
+  hypothesis behind ranking it "HIGH VALUE" — more simultaneous bugs
+  produces finer-grained, in-between decision margins — was tested directly
+  and did not hold: `DECISION` stayed at 0.0%. Not a wasted pass: it
+  converts "we think this would help" into "we know this specific lever
+  doesn't," which is worth more than the reasoning alone, and the
+  generalized solver is now correct, tested infrastructure for whoever
+  wants to pull a different thread from it (see the next item).
+- **HIGH VALUE, UNTRIED — Change what a decision margin is made of, not how
+  many bugs generate it.** The actual conclusion of Change 3: this game's
+  margins quantize to "a whole day apart" or "exactly zero" because every
+  action costs exactly one integer day, regardless of board size. A genuine
+  fix needs a second axis a close-but-wrong guess trades against — not a
+  new currency (§8 still recommends against that), but something like a
+  guess that can be *partially* right (partial progress on a near-miss
+  category) or a cost that isn't uniformly one day (an action that's cheaper
+  but noisier). This is speculative and unbuilt; it would need its own
+  pre-mortem and its own honest measurement pass before being trusted, the
+  same way Changes 1 and 3 were — not assumed to work because it sounds
+  plausible, which is exactly the mistake Change 3's initial ranking made.
 - **PROMISING — A legible "close call" scar in the run summary.** Trait 3 is
   already strong, but nothing currently distinguishes a project that nearly
   hit the escalation cap from one that went cleanly. A one-line callout
@@ -519,5 +589,7 @@ this pass.
 - **NOT RECOMMENDED — Hiding board-clear state to manufacture a gamble on
   evaluation timing.** Would directly weaken trait 2 (this game's strongest
   trait, 5/5) to shore up trait 1. The cost is asymmetric: trait 2 took no
-  work to earn and no work to keep; spending it to patch trait 1 is a bad
-  trade when §8's top item can address trait 1 directly.
+  work to earn and no work to keep, and two direct, measured attempts on
+  trait 1 (Changes 1 and 3) already exist to compare any future idea
+  against before reaching for something that spends a different trait to
+  patch this one.

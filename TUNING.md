@@ -194,6 +194,90 @@ attempted this pass; see the audit for the cost/risk reasoning.
 
 ---
 
+## Iteration 7 — the 3-bug solver, built and measured, and the hypothesis it kills
+
+Iteration 6 ended by naming a specific next step: rearchitect `sim/solver.h`'s
+exact solver from a hard-coded 2-bug state to an N-bug one, then actually
+measure `bugsPerBoard = 3` instead of reasoning about it. Done this pass.
+
+**What was built.** Both solvers that matter were generalized:
+- `Game::searchIdeal` (`engine.cpp`) — the deterministic full-knowledge
+  search behind `idealDaysFor`/`bestLine`/the "perfect line" a real player is
+  scored against — now takes `std::vector<int>` state instead of two named
+  ints, sized to `cfg_.bugsPerBoard`.
+- `EncounterSolver` (`sim/solver.h`) — the probabilistic expectiminimax used
+  by `lay-expert`/`coder-expert`/`measureTurn` — now holds one independent
+  per-bug category distribution instead of a fixed 3×3 joint table, keyed
+  by a packed `unordered_map`. This is not an approximation: the old joint
+  table was always the product of two independent marginals (bugs are drawn
+  from separate, evenly-categorized pools — see `content.cpp`), so the
+  factored form produces identical numbers for two bugs while scaling to
+  any count without an exponential-size dense table.
+
+**Correctness, checked before trusting a single 3-bug number.** Both
+rewrites were regression-tested against the *exact* pre-rewrite 2-bug
+baseline: `./codam-sim -n 20000 --quiet` reproduced `44.3% / 67.2% / 77.8% /
+95.0% / 100.0%` bit-for-bit, and the full report reproduced `58.2% obvious /
+41.8% tie / 0.0% DECISION` bit-for-bit. One real bug surfaced and was fixed
+during the rewrite: testing a category a bug has already ruled out is a
+genuine self-loop (the "miss" transition leaves the state unchanged), which
+recursed forever until a placeholder-before-recursing guard was restored
+(AddressSanitizer caught it as a stack overflow in minutes; it would have
+been a silent hang or crash in the field otherwise).
+
+**Performance, honestly.** A 3-bug board's solved state space is much larger
+than 2-bug's. A full 8-strategy report at `n = 20000` for one deadline did
+not finish inside a 180s cap and had to be re-run at `n = 3000–5000` instead
+(~50–95s per deadline). This alone is a real cost of the change, independent
+of whether it helps: the measurement harness gets meaningfully slower to
+iterate with the moment a board grows past 2 bugs.
+
+**The result.** Deadline swept to `19` (the point where `perfect` holds
+100.0% and `lay-expert`/`coder`/`coder-expert` land close to the 2-bug
+profile). At `n = 3000`:
+
+    turns  obvious 40.8%  tie 59.2%  DECISION  0.0%   mean margin 1.00d
+
+**`DECISION` is still exactly 0.0%.** Not smaller — *unmeasurably* the same
+as the 2-bug board, twice now, at two different sample sizes. Worse, `tie`
+went **up** (59.2% vs 41.8%) and `obvious` went down: a 3-bug board has
+*more* ways for several buttons to be simultaneously, exactly optimal, not
+fewer. The original hypothesis behind naming this the top opportunity —
+"more simultaneous unknowns should produce finer-grained, in-between
+margins" — is falsified by direct measurement, not merely untested.
+
+**Why, as best as can be told:** every action in this game costs exactly one
+integer day, and (per iteration 6) a distinguishable best-vs-second-best
+margin between two genuinely different plans is almost always a whole day
+apart (one plan finishes a full turn sooner) or exactly zero (the prior is
+symmetric). That is a property of the *cost model* — uniform, integer,
+per-action — not of how many bugs are competing for it. Adding a third bug
+adds more ways to land in one of those two bins; it does not open a third,
+in-between bin. A genuine fix would need to change what a margin *is* made
+of (non-integer stakes, or a second axis a close-but-wrong guess costs
+against), not how many bugs generate it.
+
+**Not a wash, though — two real, smaller wins surfaced:**
+- **Project order weighs more.** "Project order changes the perfect line"
+  rose from 39.7% (2 bugs) to **53.3%** (3 bugs, n=3000) — trait 4
+  (compounding choices) got measurably stronger even though trait 1 (the
+  target) did not move.
+- **More of the toolkit gets used per encounter.** Distinct tools per
+  encounter rose to 2.31 (from 1.76–1.95 across strategies at 2 bugs).
+
+**Decision: keep the 2-bug default.** The generalized solver is correct,
+tested, and committed — it is real, reusable capability, not thrown away.
+But `bugsPerBoard` stays 2 and the deadline stays 12: the specific thing a
+3-bug board was built to fix did not get fixed, the harness got
+meaningfully slower to iterate on, and the two things that *did* improve
+(order weight, tool variety) do not on their own justify the cost per
+§6/§8's own leverage formula. `--bugs 3` remains available as a correctly
+measurable experiment for whoever picks up the "change what a margin is
+made of" thread next, rather than a half-answered question. Full writeup:
+[GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md).
+
+---
+
 ## Current baseline — deadline 12, telegraphs on, cap 2, bug stakes vary (n = 20 000)
 
 | strategy | win | avg days | floor | over perfect | repeats button |
@@ -229,7 +313,7 @@ attempted this pass; see the audit for the cost/risk reasoning.
 
 | # | trait | score | why |
 | --- | --- | --- | --- |
-| 1 | Meaningful decisions | **3** | Measured: ~58% of turns have one dominant button, ~42% are exact ties, 0.0% are close. Real decisions are at the run level (upgrade 100%, order 40%) and in sequencing escalating bugs. Iteration 6 tried to move this from inside the 2-bug board and, honestly measured, did not — see [GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md). **Still lowest.** |
+| 1 | Meaningful decisions | **3** | Measured: ~58% of turns have one dominant button, ~42% are exact ties, 0.0% are close. Real decisions are at the run level (upgrade 100%, order 40–53%) and in sequencing escalating bugs. Iterations 6 (bug stakes) and 7 (3-bug board) both tried to move the 0.0% figure from inside the encounter and, honestly measured, neither did — see [GAME_DESIGN_AUDIT.md](GAME_DESIGN_AUDIT.md). **Still lowest; the cost model itself, not the board, looks like the actual ceiling.** |
 | 2 | Clarity | 4 | Symptoms and buttons share one vocabulary; eliminations are stated in plain language under the authentic output; candidate sets and telegraphs are on the panel. Untested on an actual human. |
 | 3 | Feedback | 4 | Real tool output, typewriter, screen shake, stepped bars, per-project voices. No audio yet. |
 | 4 | Tension | 3 | The bar goes amber in the last two days and the blackhole screen lands. But I have not verified that the last day *feels* different from the first. |
@@ -245,12 +329,17 @@ attempted this pass; see the audit for the cost/risk reasoning.
 ## Open questions, and where they stand
 
 1. **Is 9 days right?** Answered: **no, 11**. Measured above.
-2. **Two bugs or three?** Tried in iteration 6. `--bugs 3` exists in the
-   harness but the exact solver (`sim/solver.h`) is hard-coded to a 2-bug
-   state and silently ignores a third bug, so every solver-driven strategy
-   collapses to ~0% win rate — that is a broken measuring instrument, not a
-   measured answer. A real answer needs the solver rearchitected to a 3-bug
-   state space first. Logged as the top remaining opportunity.
+2. **Two bugs or three?** Answered in iteration 7: **stay at two.** The
+   solver was rearchitected to a real N-bug state space and correctness was
+   regression-tested against the 2-bug baseline bit-for-bit. At three bugs
+   (deadline retuned to 19), the `DECISION` metric this was built to move
+   stayed at exactly 0.0% — not smaller, unmeasurably identical — while
+   `tie` rose and the harness got noticeably slower to run. Two secondary
+   traits did improve (project order weighs 53.3% vs 39.7%; tool variety per
+   encounter rose), but not enough to justify shipping the extra board size
+   and solver cost for a hypothesis the measurement itself falsified.
+   `--bugs 3` remains available and now correctly measurable for anyone who
+   wants to build on the secondary wins specifically.
 3. **Does the Lv3 hint trivialise its encounter?** Not yet isolated. `--no-lv3`
    exists; the passive is rarely reached, so the sample is thin.
 4. **Is `strace` the right third command?** It is the least-used tool (27%) but

@@ -13,106 +13,122 @@
 //  by how many days does the best button beat the next one?  A big margin is
 //  a quiz.  A zero margin is a coin flip.  A small margin is a decision.
 //
-//  State is (remaining1, remaining2, escalated1, escalated2, cands1, cands2).
-//  Exact is cheaper than clever at this size.
+//  Generalized over any number of simultaneous bugs (GAME_DESIGN_AUDIT.md,
+//  "bugs per board").  A bug's category is drawn independently of the other
+//  bugs' categories in this game's content model (each board is a handful of
+//  bugs pulled from a pool, and every category is represented evenly in every
+//  pool -- see content.cpp), so the belief state factors into one independent
+//  distribution per bug instead of one joint table over all of them.  That is
+//  not an approximation: for two bugs the old code built the full joint table
+//  as q0[a]*q1[d] and never used anything the factored form couldn't produce,
+//  so this reproduces its numbers exactly while scaling to any bug count
+//  without an exponential-size table.
 // ============================================================================
 
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 #include "../src/core/engine.h"
 
 namespace codam {
 
-enum { SOLVER_MAXR = 6, SOLVER_MAXE = 4 };
-
 struct SolverSetup {
-	double jointPrior[CAT_COUNT][CAT_COUNT]; // P(bug1 = a, bug2 = b)
-	int    gain[CAT_COUNT];                  // progress a matching tool deals
-	int    need[2];                          // progress each bug still wants
-	bool   escalates[2];
-	int    escalated[2];
+	static const int kMaxBugs = 4;  // matches EncounterState::bugs[4]
+	int    bugCount;
+	double q[kMaxBugs][CAT_COUNT];  // P(bug b is category c), independent per bug
+	int    gain[CAT_COUNT];         // progress a matching tool deals
+	int    need[kMaxBugs];          // progress each bug still wants
+	bool   escalates[kMaxBugs];
+	int    escalated[kMaxBugs];
 	int    cap;
 	bool   telegraphs;
 };
+
+using StateVec = std::array<int, SolverSetup::kMaxBugs>;
 
 struct ActionValue { int bug; int tool; double days; };
 
 class EncounterSolver {
 public:
-	explicit EncounterSolver(const SolverSetup &s) : s_(s) {
-		memo_.assign(SOLVER_MAXR * SOLVER_MAXR * SOLVER_MAXE * SOLVER_MAXE * 8 * 8, -1.0);
-	}
+	explicit EncounterSolver(const SolverSetup &s) : s_(s) {}
 
-	double value(int r0, int r1, int e0, int e1, int m0, int m1) {
-		if (r0 <= 0 && r1 <= 0) return 0.0;
-		const int key = idx(r0, r1, e0, e1, m0, m1);
-		if (memo_[key] >= 0.0) return memo_[key];
+	double value(const StateVec &r, const StateVec &e, const StateVec &m) {
+		bool any = false;
+		for (int i = 0; i < s_.bugCount; ++i) if (r[i] > 0) any = true;
+		if (!any) return 0.0;
+		const uint64_t key = packKey(r, e, m);
+		auto it = memo_.find(key);
+		if (it != memo_.end()) return it->second;
+		// Testing a category already ruled out for a bug is a genuine
+		// self-loop (the miss branch leaves the state unchanged): placeholder
+		// first so that recursion into it during enumerate() below resolves
+		// to "never do this" instead of recursing forever.
 		memo_[key] = 1e9;
 		std::vector<ActionValue> av;
-		enumerate(r0, r1, e0, e1, m0, m1, av);
+		enumerate(r, e, m, av);
 		double best = 1e9;
 		for (size_t i = 0; i < av.size(); ++i) best = std::min(best, av[i].days);
 		memo_[key] = best;
 		return best;
 	}
 
-	void actions(int r0, int r1, int e0, int e1, int m0, int m1,
+	void actions(const StateVec &r, const StateVec &e, const StateVec &m,
 	             std::vector<ActionValue> &out) {
-		enumerate(r0, r1, e0, e1, m0, m1, out);
+		enumerate(r, e, m, out);
 	}
 
 	// P(bug `b` is category `c`) given what has been ruled out so far.
-	double marginal(int b, int c, int m0, int m1) const {
-		double num = 0.0, den = 0.0;
-		for (int a = 0; a < CAT_COUNT; ++a) {
-			for (int d = 0; d < CAT_COUNT; ++d) {
-				if (!((m0 >> a) & 1) || !((m1 >> d) & 1)) continue;
-				const double p = s_.jointPrior[a][d];
-				den += p;
-				if ((b == 0 && a == c) || (b == 1 && d == c)) num += p;
-			}
-		}
-		return den > 0.0 ? num / den : 0.0;
+	// Independent per bug, so only that bug's own candidate mask matters.
+	double marginal(int b, int c, const StateVec &m) const {
+		if (!((m[b] >> c) & 1)) return 0.0;
+		double den = 0.0;
+		for (int cc = 0; cc < CAT_COUNT; ++cc)
+			if ((m[b] >> cc) & 1) den += s_.q[b][cc];
+		return den > 0.0 ? s_.q[b][c] / den : 0.0;
 	}
 
 private:
-	static int idx(int r0, int r1, int e0, int e1, int m0, int m1) {
-		r0 = std::max(0, std::min(r0, SOLVER_MAXR - 1));
-		r1 = std::max(0, std::min(r1, SOLVER_MAXR - 1));
-		return ((((r0 * SOLVER_MAXR + r1) * SOLVER_MAXE + e0) * SOLVER_MAXE + e1) * 8 + m0) * 8 + m1;
+	uint64_t packKey(const StateVec &r, const StateVec &e, const StateVec &m) const {
+		uint64_t k = 0;
+		for (int i = 0; i < s_.bugCount; ++i) k = k * 8 + static_cast<uint64_t>(std::min(r[i], 7));
+		for (int i = 0; i < s_.bugCount; ++i) k = k * 4 + static_cast<uint64_t>(std::min(e[i], 3));
+		for (int i = 0; i < s_.bugCount; ++i) k = k * 8 + static_cast<uint64_t>(m[i]);
+		return k;
 	}
 
-	// End of turn: the bug you did not touch gets worse, if it is that kind.
-	void escalate(int spared, int r[2], int e[2]) const {
+	// End of turn: every other bug that escalates and is not yet clear gets
+	// worse, if it is that kind. (matches Game::escalateOthers)
+	void escalate(int spared, StateVec &r, StateVec &e) const {
 		if (!s_.telegraphs) return;
-		const int j = 1 - spared;
-		if (r[j] > 0 && s_.escalates[j] && e[j] < s_.cap) { r[j]++; e[j]++; }
+		for (int j = 0; j < s_.bugCount; ++j) {
+			if (j == spared) continue;
+			if (r[j] > 0 && s_.escalates[j] && e[j] < s_.cap) { r[j]++; e[j]++; }
+		}
 	}
 
-	void enumerate(int r0, int r1, int e0, int e1, int m0, int m1,
+	void enumerate(const StateVec &r, const StateVec &e, const StateVec &m,
 	               std::vector<ActionValue> &out) {
-		const int r[2] = {r0, r1};
-		const int m[2] = {m0, m1};
-		for (int b = 0; b < 2; ++b) {
+		for (int b = 0; b < s_.bugCount; ++b) {
 			if (r[b] <= 0) continue;
 			for (int t = 0; t < CAT_COUNT; ++t) {
-				const double ph = marginal(b, t, m0, m1);
+				const double ph = marginal(b, t, m);
 				double v = 1.0;
 				if (ph > 0.0) {
-					int nr[2] = {r0, r1}, ne[2] = {e0, e1}, nm[2] = {m0, m1};
-					nr[b] -= s_.gain[t];
+					StateVec nr = r, ne = e, nm = m;
+					nr[b] = std::max(0, r[b] - s_.gain[t]);
 					nm[b] = (1 << t);            // it matched: category known
 					escalate(b, nr, ne);
-					v += ph * value(nr[0], nr[1], ne[0], ne[1], nm[0], nm[1]);
+					v += ph * value(nr, ne, nm);
 				}
 				if (ph < 1.0) {
-					int nr[2] = {r0, r1}, ne[2] = {e0, e1}, nm[2] = {m0, m1};
+					StateVec nr = r, ne = e, nm = m;
 					nm[b] = m[b] & ~(1 << t);    // it did not: category ruled out
 					if (nm[b] == 0) continue;    // unreachable, weight is zero
 					escalate(b, nr, ne);
-					v += (1.0 - ph) * value(nr[0], nr[1], ne[0], ne[1], nm[0], nm[1]);
+					v += (1.0 - ph) * value(nr, ne, nm);
 				}
 				ActionValue a; a.bug = b; a.tool = t; a.days = v;
 				out.push_back(a);
@@ -121,7 +137,7 @@ private:
 	}
 
 	SolverSetup s_;
-	std::vector<double> memo_;
+	std::unordered_map<uint64_t, double> memo_;
 };
 
 // The distribution a player brings to a symptom before touching anything.
@@ -141,36 +157,24 @@ inline void symptomPrior(const BugDefinition &bd, bool readsSymptoms, double q[C
 inline SolverSetup setupFor(const Game &g, bool readsSymptoms) {
 	SolverSetup s;
 	const EncounterState &e = g.encounter();
-	double q[2][CAT_COUNT];
-	for (int b = 0; b < 2; ++b) {
+	s.bugCount = e.bugCount;
+	for (int b = 0; b < e.bugCount; ++b) {
 		const BugDefinition &bd = bugDef(e.bugs[b].def);
-		symptomPrior(bd, readsSymptoms, q[b]);
+		double q[CAT_COUNT];
+		symptomPrior(bd, readsSymptoms, q);
 		// Anything already revealed in play overrides the symptom.
 		if (e.bugs[b].revealed) {
-			for (int c = 0; c < CAT_COUNT; ++c) q[b][c] = 0.0;
-			q[b][bd.category] = 1.0;
+			for (int c = 0; c < CAT_COUNT; ++c) q[c] = 0.0;
+			q[bd.category] = 1.0;
 		}
+		for (int c = 0; c < CAT_COUNT; ++c) s.q[b][c] = q[c];
 		s.escalates[b] = bd.escalates;
 		s.escalated[b] = e.bugs[b].extra;
 		s.need[b] = std::max(0, bugBaseNeed(g.config(), bd) + e.bugs[b].extra
 		                        - e.bugs[b].progress);
-		if (e.bugs[b].fixed) s.need[b] = 0;
-	}
-	double sum = 0.0;
-	for (int a = 0; a < CAT_COUNT; ++a)
-		for (int d = 0; d < CAT_COUNT; ++d) {
-			s.jointPrior[a][d] = q[0][a] * q[1][d];
-			sum += s.jointPrior[a][d];
-		}
-	if (sum <= 0.0) {
-		for (int a = 0; a < CAT_COUNT; ++a)
-			for (int d = 0; d < CAT_COUNT; ++d) s.jointPrior[a][d] = 1.0 / 9.0;
-	} else {
-		for (int a = 0; a < CAT_COUNT; ++a)
-			for (int d = 0; d < CAT_COUNT; ++d) s.jointPrior[a][d] /= sum;
 	}
 	for (int c = 0; c < CAT_COUNT; ++c) s.gain[c] = g.progressFor(c);
-	s.cap        = std::min(g.config().escalationCap, SOLVER_MAXE - 1);
+	s.cap        = g.config().escalationCap;
 	s.telegraphs = g.config().telegraphs;
 	return s;
 }
@@ -180,6 +184,18 @@ inline int maskOf(const BugState &b) {
 	int m = 0;
 	for (int c = 0; c < CAT_COUNT; ++c) if (!b.ruledOut[c]) m |= (1 << c);
 	return m;
+}
+
+// The board's current state, in the shape the solver wants -- `s` must be
+// the SolverSetup already built for `g` by setupFor().
+inline void initialState(const Game &g, const SolverSetup &s, StateVec &r, StateVec &e, StateVec &m) {
+	const EncounterState &enc = g.encounter();
+	r.fill(0); e.fill(0); m.fill(0);
+	for (int b = 0; b < enc.bugCount; ++b) {
+		r[b] = s.need[b];
+		e[b] = s.escalated[b];
+		m[b] = maskOf(enc.bugs[b]);
+	}
 }
 
 } // namespace codam

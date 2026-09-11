@@ -404,19 +404,27 @@ static void drawButtons(Ui &ui, int y) {
 	gr.textClipped(x + 2, y + 1, 22, "Book the evaluation",
 	               clear ? CS_BRIGHT : CS_NORMAL);
 	gr.textClipped(x + 2, y + 2, 22,
-	               clear ? "both fixed: free pass" : "a day, if it fails", CS_DIM);
+	               clear ? "all fixed: free pass" : "a day, if it fails", CS_DIM);
 }
 
 static void drawEncounter(Ui &ui) {
 	const ProjectDefinition &pd = projectDef(ui.game.encounter().project);
 	drawHeader(ui, std::string("~/") + pd.id + "  " + pd.name);
-	const int panelW = COLS / 2;
-	drawBugPanel(ui, 0,      3, panelW, 10, 0);
-	drawBugPanel(ui, panelW, 3, COLS - panelW, 10, 1);
+	// One panel per bug on the board -- not just two.  See
+	// GAME_DESIGN_AUDIT.md, "bugs per board".
+	const int n = ui.game.encounter().bugCount;
+	const int panelW = COLS / n;
+	for (int i = 0; i < n; ++i) {
+		const int x = i * panelW;
+		const int w = (i == n - 1) ? (COLS - x) : panelW; // last panel eats the rounding remainder
+		drawBugPanel(ui, x, 3, w, 10, i);
+	}
 	drawConsole(ui, 13, 15);
 	drawSkills(ui, 28);
 	drawButtons(ui, 31);
-	ui.grid.text(2, 35, "[1][2] aim   [V][G][S] run   [E] evaluate   "
+	std::string aimKeys;
+	for (int i = 0; i < n; ++i) aimKeys += "[" + std::to_string(i + 1) + "]";
+	ui.grid.text(2, 35, aimKeys + " aim   [V][G][S] run   [E] evaluate   "
 	                    "[space] skip typing   [M] reduce motion", CS_GHOST);
 }
 
