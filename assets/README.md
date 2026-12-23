@@ -9,7 +9,7 @@ They are vendored so that `make web` can embed them and a fresh clone renders
 correctly without installing anything; the native build falls back to common
 system paths (see `loadTerminalFont` in `src/ui/app.cpp`).
 
-Licence: see `JetBrainsMono.LICENSE.txt`.
+Licence: SIL Open Font License 1.1, see `JetBrainsMono.LICENSE.txt`.
 
 `machine.webp`, `machine-keys.webp` and `machine-keys.json` are the computer
 around the screen, the same keyboard with its keys pressed, and where each key
