@@ -61,6 +61,9 @@ public:
 	// Index of the first line produced by the most recent action, so the UI
 	// can typewriter-reveal only what is new.
 	size_t lastActionStart() const { return lastActionStart_; }
+	// What the evaluator said at the most recent pass, kept so a screen that
+	// is not showing the log can still show it.  Empty before the first pass.
+	const std::vector<LogLine> &lastEvaluation() const { return lastEvaluation_; }
 
 private:
 	void  emit(const std::string &text, Style s = ST_NORMAL);
@@ -104,6 +107,7 @@ private:
 	EncounterState   enc_;
 	RunRecord        record_;
 	std::vector<LogLine> log_;
+	std::vector<LogLine> lastEvaluation_;
 	size_t           lastActionStart_ = 0;
 	int              drawn_[8][4] = {{0}};   // bugs per project, fixed at run start
 	int              cheatShown_   = 0;

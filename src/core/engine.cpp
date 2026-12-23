@@ -51,6 +51,7 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	enc_    = EncounterState();
 	record_ = RunRecord();
 	log_.clear();
+	lastEvaluation_.clear();
 	lastActionStart_ = 0;
 	cheatShown_ = 0;
 	missVariant_ = 0;
@@ -455,9 +456,11 @@ void Game::passProject() {
 	enc_.grade  = full ? cfg_.gradeFullClear : cfg_.gradePass;
 	enc_.passed = true;
 
+	const size_t from = log_.size();
 	emit(std::string(user_) + "@codam:~$ book evaluation", ST_BRIGHT);
 	emit(named(full ? pd.evalFullClear : pd.evalPass), ST_BRIGHT);
 	if (full) emit("125/125 -- Outstanding project!", ST_BRIGHT);
+	lastEvaluation_.assign(log_.begin() + from, log_.end());
 
 	const int slot = record_.projectsDone;
 	record_.daysPerProject[slot]    = enc_.daysSpent;
