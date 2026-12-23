@@ -239,7 +239,7 @@ static const BugDefinition kBugs[] = {
  "ft_lstdelone stops handing back a pointer it already gave away.", 0, 2},
 
 {"libft_lst_recursion", CAT_RUN, READ_PLAIN, CAT_RUN, false,
- "Two functions in the code call each other, and neither one ever stops.",
+ "One step in the code calls itself again and again, and never stops.",
  "(gdb) run\n"
  "Program received signal SIGSEGV, Segmentation fault.\n"
  "0x0000555555555199 in ft_lstclear (lst=0x7ffff7a01000, del=0x555555555180)\n"
@@ -616,7 +616,7 @@ static const ProjectDefinition kProjects[] = {
  "Evaluator: %s's get_next_line reads the file. All of it. 100/100.",
  "Evaluator: %s's get_next_line reads the file, and several files, and leaks "
  "nothing doing it. 125/125.",
- "Evaluator: %s's get_next_line still loses the last line. That is a fail."},
+ "Evaluator: %s's get_next_line still does not read the file properly. Fail."},
 
 {"ft_printf", "ft_printf", "Reimplement printf. Variadic. No, you may not use printf.",
  VOICE_PRINTF, kPrintfPool, 12, {false, false, false},
