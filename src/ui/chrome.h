@@ -19,7 +19,7 @@ static const AppInfo kApps[] = {
 	{APP_SKILLS,     "k", "skills",   0x25B2},
 	{APP_RECORDS,    "l", "records",  0x25A0},
 	{APP_SETTINGS,   "o", "settings", 0x25C9},
-	{APP_README,     "h", "readme",   0x25A3},
+	{APP_README,     "h", "readme",   0x25A1},
 };
 static const int APP_TOTAL = 8;
 

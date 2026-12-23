@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 W, H = 1672, 941
-GLASS = (838, 343, 617, 289)  # centre x, y, half width, half height
+GLASS = (831, 343, 613, 288)  # centre x, y, half width, half height
 TEXT = (318, 93, 1023, 499)   # x, y, w, h: 92 x 26 cells
 
 
@@ -42,22 +42,36 @@ def smooth(a, b, v):
     return t * t * (3 - 2 * t)
 
 
+def egg(x, y, cx, cy, hw, up, down, bow_up, bow_down, square=9.0):
+    """Bulging rounded box: widest at cy, no straight side anywhere.
+
+    Its sides bow with the power bow_up above cy and bow_down below, its top and
+    bottom with the power `square`.  The distance is exact near the outline."""
+    def level(x, y):
+        v = y - cy
+        side = (np.abs(v) / np.where(v < 0, up, down)) ** np.where(v < 0, bow_up, bow_down)
+        return ((np.abs(x - cx) / hw) ** square + side + 1e-9) ** (1 / square)
+    k = level(x, y)
+    slope = np.hypot(level(x + .5, y) - level(x - .5, y), level(x, y + .5) - level(x, y - .5))
+    return (k - 1) / np.maximum(slope, 1e-4)
+
+
 def d_shell(x, y):
-    top = rbox(x, y, 833, 334, 741, 329, np.where(y < 334, 210, 120), barrel=0.03)
-    base = rbox(x, y, 833, 797, 758, 140, 86, taper=0.08)
-    return smin(top, base, 62)
+    top = egg(x, y, 830, 396, 731, 392.5, 225.5, 3.48, 2.72)
+    base = rbox(x, y, 832, 814, 774.5, 123, 92, taper=0.04)
+    return smin(top, base, 263)  # one skin: this wide blend is the neck
 
 
 def d_face(x, y):
-    return rbox(x, y, 836, 342, 699, 314, np.where(y < 342, 176, 122), barrel=0.028)
+    return egg(x, y, 829, 335, 689.5, 303, 321, 2.97, 3.51)
 
 
 def d_tray(x, y):
-    return rbox(x, y, 836, 790, 714, 106, 56, taper=0.06)
+    return rbox(x, y, 834.5, 790, 723, 108, 58, taper=0.047)
 
 
 def d_glass(x, y):
-    return rbox(x, y, *GLASS, np.where(y < GLASS[1], 150, 135), barrel=0.025)
+    return egg(x, y, 831, 203, 613, 148, 428.5, 2.29, 5.43)
 
 
 def blur(a, sigma):
@@ -72,6 +86,51 @@ def unit(a):
 
 def bell(v, at, width):
     return np.exp(-((v - at) / width) ** 2)
+
+
+# The room in the glass: from, to, bow, thickness on the outer and inner side,
+# how sharply each end stops, strength, colour.  Drawn from the left-hand end.
+WHITE, WARM, AMBER, OLIVE = (1.0, 0.95, 0.88), (1.0, 0.88, 0.71), (1.0, 0.62, 0.20), (0.80, 0.68, 0.26)
+LAMPS = [
+    ((396, 76), (545, 69), 1.5, 2.6, 4.2, 0.16, 0.22, 0.80, WHITE),     # ceiling
+    ((1128, 69), (1266, 77), 1.5, 2.6, 4.2, 0.22, 0.16, 0.80, WHITE),
+    ((420, 77), (640, 72), 1.5, 5, 9, 0.4, 0.5, 0.12, WHITE),
+    ((1040, 71), (1250, 79), 1.5, 5, 9, 0.5, 0.4, 0.12, WHITE),
+    ((275, 123), (320, 91), 4, 2.2, 3.6, 0.35, 0.22, 0.62, WARM),       # shoulders
+    ((264, 204), (287, 146), 3, 2.8, 6.0, 0.55, 0.22, 0.95, WARM),
+    ((260, 220), (290, 146), 3, 6, 11, 0.5, 0.3, 0.16, WARM),
+    ((241, 210), (262, 145), 4, 1.3, 1.8, 0.45, 0.35, 0.20, WARM),
+    ((1347, 95), (1388, 133), 5, 1.8, 3.0, 0.4, 0.5, 0.16, WHITE),
+    ((1374, 146), (1393, 191), 2, 2.4, 4.6, 0.2, 0.3, 0.90, WARM),
+    ((1370, 144), (1396, 200), 2, 5, 10, 0.4, 0.4, 0.15, WARM),
+    ((1396, 152), (1412, 215), 3, 1.3, 1.8, 0.4, 0.5, 0.18, WARM),
+    ((258, 271), (261, 240), 0, 1.1, 1.4, 0.3, 0.3, 0.52, AMBER),       # windows
+    ((269, 272), (271, 241), 0, 1.1, 1.4, 0.3, 0.3, 0.46, AMBER),
+    ((1383, 200), (1389, 230), 0, 1.4, 2.0, 0.2, 0.4, 0.48, (1.0, 0.70, 0.32)),
+    ((1392, 196), (1398, 230), 0, 1.4, 2.0, 0.2, 0.4, 0.72, (1.0, 0.75, 0.42)),
+    ((1387, 232), (1390, 276), 0, 1.4, 1.8, 0.3, 0.6, 0.16, OLIVE),
+    ((1398, 230), (1402, 266), 0, 1.4, 1.8, 0.3, 0.6, 0.16, OLIVE),
+    ((245, 350), (246, 292), 0, 1.0, 1.2, 0.5, 0.4, 0.20, OLIVE),
+    ((254, 352), (255, 290), 0, 1.0, 1.3, 0.5, 0.4, 0.26, OLIVE),
+    ((264, 345), (264, 294), 0, 0.9, 1.1, 0.5, 0.4, 0.13, OLIVE),
+    ((1396, 290), (1397, 352), 0, 1.0, 1.3, 0.4, 0.5, 0.26, OLIVE),
+    ((1411, 292), (1411, 350), 0, 0.9, 1.2, 0.4, 0.5, 0.18, OLIVE),
+    ((264, 522), (256, 452), 2, 1.6, 3.0, 0.5, 0.4, 0.34, (1.0, 0.78, 0.42)),
+    ((1402, 456), (1390, 522), 2, 1.6, 3.0, 0.4, 0.5, 0.46, (1.0, 0.74, 0.38)),
+]
+
+
+def streak(x, y, a, b, bow, outer, inner, start, stop):
+    """A bent light between two points, sharper on its outer side (its left)."""
+    a, b = np.array(a, float), np.array(b, float)
+    n = np.hypot(*(b - a))
+    ux, uy = (b - a) / n
+    t = ((x - a[0]) * ux + (y - a[1]) * uy) / n
+    s = -(x - a[0]) * uy + (y - a[1]) * ux + bow * 4 * t * (1 - t)
+    ends = smooth(0, start, t) * smooth(1, 1 - stop, t)
+    # It thins out towards its ends, as a lamp does in a curved mirror.
+    width = np.where(s < 0, outer, inner) * (0.45 + 0.55 * np.sqrt(ends))
+    return ends * np.exp(-np.abs(s / width) ** 2.4)
 
 
 def surfaces(shape, px):
@@ -91,7 +150,7 @@ def surfaces(shape, px):
     n = 1500
     ys, xs = rng.integers(0, shape[0], n), rng.integers(0, shape[1], n)
     pits[ys, xs] = rng.random(n) ** 2
-    pits = sum(blur(np.roll(pits, k, 1), 0.75 * px) for k in (0, round(px), round(2 * px)))
+    pits = sum(blur(np.roll(pits, k, 1), 0.75 * px) for k in (0, round(px)))
     pits /= pits.max()
     return dict(leather=leather, peel=peel, mottle=noise(9), spark=noise(0.7),
                 pits=pits, pitlit=np.roll(pits, round(1.8 * px), 0))
@@ -112,44 +171,64 @@ def dress(rgb, part, x, y, tex):
         out[mask] += np.broadcast_to(k, lum.shape)[mask][:, None] * np.array(colour)
 
     # Shell: soft unevenness, orange peel, pits; darker towards the desk.
-    times(shell, 1 + 0.008 * tex["mottle"] + 0.022 * tex["peel"] - 0.5 * tex["pits"] + 0.22 * tex["pitlit"])
-    times(shell, 1 - 0.34 * smooth(893, 936, y))
+    times(shell, 1 + 0.008 * tex["mottle"] + 0.015 * tex["peel"] - 0.32 * tex["pits"] + 0.16 * tex["pitlit"])
+    times(shell, (1 - 0.26 * smooth(893, 936, y)) * (1 - 0.14 * smooth(70, 12, y)))
+    plus(shell, 0.16 * bell(inner, 5, 2.2) * smooth(430, 640, y) * smooth(690, 672, y), (1.0, 0.95, 0.85))
     times(shell, 1 - 0.75 * bell(inner, 0, 2.2) + 0.2 * bell(inner, 6, 2.6))
-    out[shell] *= np.array([0.965, 0.995, 1.03])
+    times(shell, 1 - 0.18 * smooth(1360, 1490, x) * bell(y, 640, 60))
+    out[shell] *= np.array([0.975, 1.005, 1.055])
+    plus(shell, 0.13 * bell(d_shell(x, y), -10, 4) * smooth(330, 60, y), (0.9, 0.93, 0.95))
+    knob = (part == 0) & (np.abs(x - GLASS[0]) > 700) & (np.abs(y - 339) < 85)
+    out[knob] = 0.35 * out[knob] + 0.65 * lum[knob][:, None] * np.array((0.95, 1.0, 0.98))
+    back = np.hypot((np.abs(x - GLASS[0]) - 733) / 8.5, (y - 339) / 72) < 1  # its inner side, away from the light
+    times(knob & back, 0.35)
 
     # Panels: grain that shows in the light, and a bright bead round the glass.
+    out[teal & (y > 676)] *= np.array((0.85, 1.18, 1.16))
     lit = np.clip(0.55 + 2.2 * lum, 0, 1.4)
     times(teal, 1 + 0.13 * lit * tex["leather"] + 0.015 * tex["mottle"])
     plus(teal, 0.075 * lit * np.clip(tex["spark"] - 1.5, 0, 2), (0.6, 1.0, 1.05))
     times(teal, 1 - 0.7 * bell(inner, 0, 2.4))
     plus(teal, 0.07 * bell(inner, -5, 1.6) * smooth(-0.2, 1, -np.sign(df)), (0.5, 0.9, 1.0))
-    low = np.clip((y - 250) / 380, 0.12, 1)
-    plus(teal, 0.40 * bell(dg, 12, 1.3) * low * (0.75 + 0.25 * tex["mottle"].clip(-1, 1)), (0.72, 0.86, 0.86))
-    plus(teal, 0.10 * bell(dg, 17, 5) * low, (0.3, 0.8, 0.95))
+    # One bead runs round the opening, brightest where it turns at the bottom.
+    v = np.clip((y - GLASS[1]) / GLASS[3], -1, 1)
+    at = 21 - 7 * np.abs(v) ** 3
+    turn = np.maximum(bell(x, 290, 65), bell(x, 1385, 60)) * smooth(500, 590, y)
+    low = 0.10 + 0.10 * smooth(420, 600, y) + 0.75 * turn + 0.12 * smooth(620, 640, y)
+    plus(teal, low * bell(dg, at, 1.1) * (0.8 + 0.2 * tex["spark"].clip(-1, 1)), (1.0, 0.94, 0.85))
+    plus(teal, 0.10 * low * bell(dg, at, 5), (0.3, 0.8, 0.95))
+    plus(teal, 0.50 * streak(x, y, (194, 222), (218, 122), 5, 7, 5, 0.5, 0.5)
+         * (0.75 + 0.25 * tex["leather"].clip(-1, 1)), (1.0, 0.80, 0.56))
+    times(teal, 1 - 0.30 * smooth(at, at - 5, dg))
+    times(teal, 1 - 0.85 * smooth(5, 0, dg))
 
-    # The ring that holds the glass is in shadow.
-    button = (np.hypot(x - 1472, y - 494) < 27) | (np.hypot(x - 1468, y - 545) < 12)
-    times((part == 0) & (np.abs(dg) < 40) & ~button, 0.28 + 0.5 * bell(dg, 4, 1.2) * low)
+    glow = (part == 0) & (np.hypot(x - 1468, y - 545) < 9)
+    plus(glow, 0.6 * bell(np.hypot(x - 1467, y - 544), 0, 3.5), (0.9, 0.7, 0.5))
 
-    # Glass: olive black, warm at the rim, lamps bent round the corners.
-    gone = 0.30 + 0.70 * np.maximum(bell(x, 480, 120), bell(x, 1200, 110))
-    times(glass, 1 - (1 - gone) * smooth(130, 88, y))
-    times(glass, (1 - 0.6 * smooth(480, 540, np.abs(x - GLASS[0])) * smooth(95, 130, y)) * (1 - 0.6 * smooth(560, 610, y)))
-    plus(glass, 0.034 * bell(dg, -16, 26), (1.0, 0.85, 0.45))
-    plus(glass, 0.8, (0.012, 0.040, 0.014))
-    side = smooth(400, 540, np.abs(x - GLASS[0]))
-    warm = (1.0, 0.80, 0.54)
-    plus(glass, side * 0.70 * bell(dg, -36, 6.5) * bell(y, 178, 30), warm)
-    plus(glass, side * 0.40 * bell(dg, -30, 5) * bell(y, 104, 12), warm)
-    plus(glass, side * 0.10 * bell(dg, -21, 3) * bell(y, 205, 80), warm)
-    plus(glass, side * 0.20 * (bell(dg, -24, 2.4) + bell(dg, -34, 2.4)) * bell(y, 268, 34), (1.0, 0.62, 0.2))
-    plus(glass, side * 0.16 * bell(dg, -30, 6) * bell(y, 500, 42), (1.0, 0.75, 0.35))
-    times(glass, 1 - 0.12 * (0.5 + 0.5 * np.cos(2 * np.pi * y / 3.7)))
-    times(glass, 1 - 0.85 * bell(dg, 0, 5))
+    # Glass: olive black, warm inside the rim, with the lamps of the room in it.
+    # Painted whole, so its edge is as smooth as the outline.
+    pane = np.zeros_like(rgb) + np.array((0.010, 0.030, 0.011))
+    # (dg is only a distance near the outline, so this keeps to the border.)
+    border = smooth(0.62, 0.80, np.maximum(np.abs(x - GLASS[0]) / GLASS[2], np.abs(y - GLASS[1]) / GLASS[3]))
+    rim = border * smooth(0, -30, dg) * np.exp(-np.clip(-dg - 32, 0, None) / 30)
+    pane += (0.068 * rim * (0.35 + 0.65 * smooth(400, 560, np.abs(x - GLASS[0]))))[..., None] * np.array((1.0, 1.0, 0.45))
+    pane += (0.05 * border * bell(dg, -4, 1.3) * smooth(420, 120, y))[..., None] * np.array((1.0, 0.95, 0.8))
+    lines = 0.5 + 0.5 * np.cos(2 * np.pi * y / 3.7)
+    pane *= (1 - 0.12 * lines)[..., None]
+    for a, b, bow, outer, inner, start, stop, k, colour in LAMPS:
+        light = k * streak(x, y, a, b, bow, 1.25 * outer, 1.3 * inner, start, stop)
+        pane += (light * (1 - 0.04 * lines))[..., None] * np.array(colour)
+    cover = smooth(0.6, -0.6, dg)[..., None]
+    out = out * (1 - cover) + pane * cover
 
     # Caps and ball: only enough to stop them looking computed.
     times(key, 1 + 0.007 * tex["mottle"] + 0.012 * tex["peel"])
-    times(ball, 1 + 0.03 * tex["peel"])
+    times(ball, 0.5)
+    for bx, by, bw, bh, k, colour in ((1419, 746, 20, 12, 0.40, (0.95, 1.0, 1.0)), (1419, 752, 44, 24, 0.09, (0.9, 1, 1)),
+                                      (1381, 768, 8, 8, 0.46, (1.0, 0.62, 0.32)), (1384, 770, 18, 18, 0.16, (1.0, 0.6, 0.3)),
+                                      (1468, 768, 10, 16, 0.12, (1.0, 0.65, 0.35))):
+        plus(ball, k * bell(x, bx, bw) * bell(y, by, bh), colour)
+    times(ball, 1 + 0.05 * tex["peel"])
     plus(ball, 0.05 * lum * np.clip(tex["spark"] - 1.2, 0, 2), (1, 0.95, 0.85))
     return np.clip(out, 0, 1)
 

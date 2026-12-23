@@ -73,6 +73,30 @@ static void drawRule(int glyph, int x, int y, Color col, bool strong) {
 	if (d) DrawRectangle(mx, my, t, y + CELLH - my, col);
 }
 
+// The outlined icons are drawn too: from a font they fill in at this size.
+static bool isIcon(int glyph) { return glyph == 0x25A0 || glyph == 0x25A1 || glyph == 0x25A3 || glyph == 0x25C9; }
+
+static void drawIcon(int glyph, int x, int y, Color col) {
+	const int side = std::max(7, CELLH * 7 / 10), t = std::max(2, (side + 2) / 4);
+	const int left = x + (CELLW - side) / 2, top = y + (CELLH - side) / 2;
+	if (glyph == 0x25C9) { // settings: a dial
+		const Vector2 mid = { left + side / 2.0f, top + side / 2.0f };
+		DrawRing(mid, side / 2.0f - t * 0.75f, side / 2.0f, 0, 360, 48, col);
+		DrawCircleV(mid, side / 7.0f, col);
+		return;
+	}
+	if (glyph == 0x25A0) {
+		DrawRectangle(left, top, side, side, col);
+		return;
+	}
+	DrawRectangle(left, top, side, t, col);
+	DrawRectangle(left, top + side - t, side, t, col);
+	DrawRectangle(left, top + t, t, side - 2 * t, col);
+	DrawRectangle(left + side - t, top + t, t, side - 2 * t, col);
+	if (glyph == 0x25A3) // mail: a slot with something in it
+		DrawRectangle(left + side / 2 - side / 5, top + (side - t) / 2, side / 5 * 2, t, col);
+}
+
 static void blit(Ui &ui, const Font &font, const Font &bold, float shakeX, float shakeY) {
 	ClearBackground(kBackground);
 	const int cols = ui.grid.cols(), rows = ui.grid.rows();
@@ -102,6 +126,10 @@ static void blit(Ui &ui, const Font &font, const Font &bold, float shakeX, float
 				drawRule(c.glyph, px + x * CELLW, py + y * CELLH, col, c.style == CS_BRIGHT);
 				continue;
 			}
+			if (isIcon(c.glyph)) {
+				drawIcon(c.glyph, px + x * CELLW, py + y * CELLH, c.style == CS_BRIGHT ? kLitFill : col);
+				continue;
+			}
 			const bool heavy = c.style == CS_BRIGHT || c.style == CS_ACCENT || c.style == CS_ERROR ||
 			                   c.style == CS_INVERT || c.style == CS_BAR;
 			const Font &face = heavy ? bold : font;
@@ -125,7 +153,7 @@ static void blit(Ui &ui, const Font &font, const Font &bold, float shakeX, float
 					DrawTextCodepoint(face, c.glyph, o, size, halo);
 				}
 			}
-			DrawTextCodepoint(face, c.glyph, pos, size, col);
+			DrawTextCodepoint(face, c.glyph, pos, size, shape && c.style == CS_BRIGHT ? kLitFill : col);
 			if (!heavy) { // a beam is never as thin as the regular weight
 				Color again = col;
 				again.a = 120;

@@ -32,6 +32,9 @@ research before starting.
   teal funnel bezel, wide bulging glass, ribbed side knobs, button and LED on the
   right, full keyboard with legends and a black trackball, dark green room. It is
   a render from `tools/machine.py` with texture from `machine_finish.py`; phones get the same colours as a thin frame.
+  No straight sides: shell, face and glass are bowed curves (`egg`), and the wide
+  blend in `d_shell` is the neck. The glare is a list of separate room lights
+  (`LAMPS`), not a haze. Knobs stand in front of the shell and show their backs.
 - The drawn keyboard follows the player: held keys stay down, clicks tap a key.
 - Everything in the game is inside the glass: login, desktop, windows, taskbar.
 - On a desk the grid is always 92x26 and scales with the machine; lines never

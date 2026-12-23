@@ -74,17 +74,16 @@ CREAM = material("cream", "#D8C9B4", 0.42, coat=0.12, speckle=0.04)
 TEAL = material("teal", "#003C52", 0.42, shine=0.1, speckle=0.1)
 RUBBER = material("rubber", "#0B1012", 0.45)
 BLACK = material("black", "#0A0A0A", 0.33)
-KNOB = material("knob", "#1D1F20", 0.4)
+KNOB = material("knob", "#14191B", 0.4)
 GLASSM = material("glass", "#020403", 0.2)
 KEY = material("key", "#FFFFFF", 0.38, coat=0.12, shine=0.3)
 at = KEY.node_tree.nodes.new("ShaderNodeVertexColor")  # caps are shaded by hand, below
 at.layer_name = "cap"
 KEY.node_tree.links.new(at.outputs["Color"], KEY.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
-RIM = material("rim", "#0A5068", 0.18, coat=0.8)
 WELL = material("well", "#01141B", 0.8, shine=0.05)
 INK = material("ink", "#F3EEDC", 0.6)
 INKD = material("inkdark", "#052429", 0.6)
-LED = material("led", "#4BE04B", 0.3, emit=("#5CFF50", 5.0))
+LED = material("led", "#4BE04B", 0.3, emit=("#74FF38", 1.0))
 
 
 # --- flat shapes as distance fields, raised into relief ----------------------------
@@ -142,9 +141,9 @@ def z_shell(x, y, d):
 
 
 def z_face(x, y, d):
-    # A funnel: flat near the shell, falling away towards the glass.
+    # Flat out to a bead, then falling away to the glass.
     g = d_glass(x, y)
-    return 13 + tube(d, 9) * 0.6 - 24 * smooth(60, 8, g) ** 1.2 - 10 * smooth(10, 2, g) - 240 * smooth(-4, -9, g)
+    return 13 + tube(d, 9) * 0.6 + 1.5 * np.exp(-((g - 19) / 5) ** 2) - 26 * smooth(21, -2, g) - 240 * smooth(-3, -9, g)
 
 
 def z_glass(x, y, d):
@@ -156,7 +155,6 @@ def z_glass(x, y, d):
 relief("shell", d_shell, z_shell, CREAM)
 relief("face", d_face, z_face, TEAL)
 relief("tray", d_tray, lambda x, y, d: 4 + tube(d, 9) * 0.8 + lean(y), TEAL)
-relief("gasket", lambda x, y: d_glass(x, y) - 4, lambda x, y, d: -27 + tube(d, 5), RIM)
 relief("glass", d_glass, z_glass, GLASSM)
 
 
@@ -245,12 +243,12 @@ def outline(a, b, rad, bow=0.0, dy=0.0, z=0.0):
 
 # A cap from its skirt to the middle of its dished top: how far in, how high,
 # corner radius, and which colour.  The thin "rim" is the edge that catches light.
-CAP = [(0, -5, 5, "low"), (0.8, 4, 5.5, "low"), (3.6, 16, 6, "side"), (6.6, KEYH - 3, 6.8, "side"),
+CAP = [(0, -1, 5, "low"), (0.8, 4, 5.5, "low"), (3.6, 16, 6, "side"), (6.6, KEYH - 3, 6.8, "side"),
        (7.7, KEYH - 0.8, 7, "rim"), (8.3, KEYH - 0.1, 7, "rim"), (9.1, KEYH, 6.8, "top"),
        (11, KEYH - 0.6, 6, "top"), (14.5, KEYH - 1.3, 4.5, "top")]
 SHADES = {  # bluer than they come out: the lamps are warm
     False: {"low": "#053643", "side": "#07586E", "rim": "#62BCCB", "top": "#067189"},
-    True: {"low": "#23918F", "side": "#46BFBC", "rim": "#DEFFFF", "top": "#78DEE2"},
+    True: {"low": "#1A8D92", "side": "#38B8BE", "rim": "#DEFFFF", "top": "#74D6E2"},
 }
 
 
@@ -269,8 +267,8 @@ def cap(w, h, light):
 def key(x, y, w, h, text, light):
     f, flat = on_tray(x, y, True), on_tray(x, y)
     # The well the keys stand in: a dark pad under each, run together.
-    base = -30, 1.2 + len(KEYMAP) * 2e-3
-    add("well", prism([outline(w / 2 + 5, h / 2 + 6, 8, z=z) for z in base]), WELL, f)
+    base = 0, 1.2 + len(KEYMAP) * 2e-3
+    add("well", prism([outline(w / 2 + 5, h / 2 + 1, 8, z=z) for z in base]), WELL, f)
     body = add("key", cap(w, h, light), KEY, f)
     top = flat @ Matrix.Translation((-(x - W / 2) * FLARE * 0.02, 0.018, (KEYH - 0.7) / 100))
     ink = INKD if light else INK
@@ -290,15 +288,15 @@ def key(x, y, w, h, text, light):
         add("arrow", me, ink, top)
     elif "\n" in text:
         a, b = text.split("\n")
-        label(a, top, 0, 7.5, 16.5, ink)
-        label(b, top, 0, -8, 17.5, ink)
+        label(a, top, 0, 8, 18, ink)
+        label(b, top, 0, -8.5, 20, ink)
     else:
-        label(text, top, 0, 0, 31 if len(text) == 1 else 20 if light else 14.5, ink)
+        label(text, top, 0, 0, 31 if len(text) == 1 else 20 if light else 16, ink)
     KEYPARTS.extend((row, ob) for ob in [body] + list(scene.collection.objects)[first:])
 
 
 ARROWS = {"<-": math.pi, "->": 0.0, "^^": math.pi / 2, "vv": -math.pi / 2}
-U, ROW0, PITCH = 62, 727, 36.8
+U, ROW0, PITCH = 62, 731, 36.7
 VKEY = PITCH / math.cos(TILT) - 5
 
 
@@ -339,24 +337,24 @@ def lathe(profile, seg=96, ridges=0, depth=0.0):
     return prism(rings)
 
 
-BALL = (1420, 786)
+BALL = (1420, 785)
 f = on_tray(*BALL)
-add("socket", lathe([(98, -8), (98, -2), (94, 3), (86, 3), (81, -3), (78, -8), (40, -10)]), RUBBER, f)
-bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=48, radius=0.79)
+add("socket", lathe([(90, -6), (90, 3), (87, 7), (81, 7), (78, 2), (76, 0.9), (30, 0.9)]), RUBBER, f)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=48, radius=0.74)
 ball = bpy.context.object
 ball.matrix_world = f @ Matrix.Translation((0, 0, -0.05))
 bpy.ops.object.shade_smooth()
 ball.data.materials.append(BLACK)
 
-for side in (-1, 1):  # brightness knobs, half behind the shell
-    m = Matrix.Translation(world(832 + side * 722, 339, -66)) @ Matrix.Rotation(side * math.pi / 2, 4, "Y")
-    add("dial", lathe([(75, 0), (75, 44), (72, 50), (62, 52)], 432, 54, 3.6), KNOB, m)
+for side in (-1, 1):  # brightness knobs, standing a little proud of the shell
+    m = Matrix.Translation(world(831 + side * 733, 339, 100)) @ Matrix.Rotation(side * (math.pi / 2 + 0.11), 4, "Y")
+    add("dial", lathe([(70, 0), (74, 3), (74.5, 26), (72, 34), (66, 39), (58, 41)], 432, 54, 3.2), KNOB, m).visible_shadow = False
 
-m = Matrix.Translation(world(1472, 494, -6))
+m = Matrix.Translation(world(1472, 494, 6))
 add("socket2", lathe([(26, -30), (26, 18), (23, 21), (20, 18)]), RUBBER, m)
 add("button", lathe([(19, -10), (19, 27), (17, 31), (12, 33)]), KNOB, m)
 add("led", lathe([(7, -10), (7, 16), (5, 20), (2, 22)], 32), LED,
-    Matrix.Translation(world(1468, 545, -6))).visible_glossy = False
+    Matrix.Translation(world(1468, 545, 2))).visible_glossy = False
 
 
 # --- light and camera ----------------------------------------------------------------
@@ -371,10 +369,10 @@ def area(loc, target, size, power, colour):
     return ob
 
 
-area((-5, 13, 8), (0, 0, 0), (2.4, 1.6), 1450, "#FFF1DF")
-area((5, 13, 8), (0, 0, 0), (2.4, 1.6), 1250, "#FFF1DF")
-area((-17, 4, 6), (0, 0, 0), (1.6, 6), 900, "#FFC88A")
-area((17, 4, 6), (0, 0, 0), (1.6, 6), 760, "#FFC88A")
+area((-5, 13, 8), (0, 0, 0), (2.4, 1.6), 1050, "#FFEEE2")
+area((5, 13, 8), (0, 0, 0), (2.4, 1.6), 800, "#FFEEE2")
+area((-17, 4, 6), (0, 0, 0), (1.6, 6), 1000, "#FFCB90")
+area((17, 4, 6), (0, 0, 0), (1.6, 6), 720, "#FFDDB2")
 area((0, 5, 22), (0, -1, 0), (12, 5), 230, "#FFF6EA").visible_glossy = False
 wd = bpy.data.worlds.new("world")
 scene.world = wd
