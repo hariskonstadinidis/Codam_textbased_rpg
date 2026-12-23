@@ -1,0 +1,169 @@
+#pragma once
+
+// ============================================================================
+//  What the interface remembers between frames, and the small drawing helpers
+//  every program shares.
+// ============================================================================
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "../core/engine.h"
+#include "../core/save.h"
+#include "cellgrid.h"
+#include "platform.h"
+#include "settings.h"
+
+namespace codam {
+
+// Programs that can be opened over whatever the run is doing.  The rest of the
+// OS (mail at the briefing, intra, terminal, skills) follows the game phase.
+enum App { APP_NONE, APP_MAIL, APP_README, APP_SETTINGS, APP_RECORDS,
+           APP_INTRA, APP_TERMINAL, APP_EVALUATION, APP_SKILLS };
+
+struct Rect { int x, y, w, h; };
+
+struct Ui {
+	Game        game;
+	CellGrid    grid;
+	SaveRecord  rec;
+	Config      cfg;
+	Settings    set;
+
+	// login
+	std::string loginBuf, passBuf;
+	bool        onPassword   = false;
+	bool        rootGagShown = false;
+	std::string loginNotice;
+
+	// selection
+	int  targetBug = 0;
+	int  menuIndex = 0;
+	App  app       = APP_NONE;
+
+	// presentation
+	size_t logShown_  = 0;
+	int    revealCol_ = 0;
+	float  revealAcc_ = 0.0f;
+	float  shake_     = 0.0f;
+	float  blink_     = 0.0f;
+	float  bootTime_  = 0.0f;
+	bool   scripted   = false;
+	bool   forceStill = false; // --reduced-motion, --script, or the OS asks
+	int    lastGrade  = 0;
+
+	uint64_t   seed = 1;
+	RunOutcome outcome; // what the finished run changed in the record
+
+	// Clickable regions, rebuilt on every compose.  A click or tap is turned
+	// into the same key press the keyboard would send.
+	std::vector<Target> targets;
+
+	Ui() : grid(108, 32) {}
+
+	bool still() const { return forceStill || set.reducedMotion; }
+	bool narrow() const { return grid.cols() < 60; }
+
+	void hit(int x, int y, int w, int h, const char *key) {
+		targets.push_back(Target{key, x, y, w, h});
+	}
+	void hit(const Rect &r, const char *key) { hit(r.x, r.y, r.w, r.h, key); }
+
+	// --- log/typewriter ---------------------------------------------------
+	bool revealing() const { return logShown_ < game.log().size(); }
+	void skipReveal() { logShown_ = game.log().size(); revealCol_ = 0; }
+
+	// Returns how many visible (non-space) characters appeared this frame.
+	int advanceReveal(float dt) {
+		if (!revealing()) return 0;
+		if (still()) { skipReveal(); return 0; }
+		int typed = 0;
+		revealAcc_ += dt * 450.0f; // characters per second
+		while (revealAcc_ >= 1.0f && revealing()) {
+			revealAcc_ -= 1.0f;
+			const std::string &line = game.log()[logShown_].text;
+			const std::vector<int> cps = CellGrid::decode(line);
+			if (revealCol_ >= static_cast<int>(cps.size())) { logShown_++; revealCol_ = 0; }
+			else { if (cps[revealCol_] != ' ') ++typed; revealCol_++; }
+		}
+		if (!revealing()) revealAcc_ = 0.0f;
+		return typed;
+	}
+
+	void bump(float mag) { if (!still()) shake_ = std::max(shake_, mag); }
+
+	// --- actions ----------------------------------------------------------
+	void startRun() {
+		game.startRun(loginBuf, seed, cfg);
+		logShown_ = 0;
+		revealCol_ = 0;
+		targetBug = 0;
+		menuIndex = 0;
+		lastGrade = 0;
+		app = APP_NONE;
+		outcome = RunOutcome();
+	}
+
+	void doAction(const Action &a) {
+		// A keypress during the typewriter both skips it and does the thing.
+		// Waiting for an animation to finish before you may decide is exactly
+		// what the brief forbids. (spec 9)
+		if (revealing()) skipReveal();
+		const int before = game.day();
+		if (!game.apply(a)) return;
+		if (game.day() != before) bump(a.kind == ACT_COMMAND ? 3.0f : 5.0f);
+		if (game.phase() == PHASE_BLACKHOLE) bump(14.0f);
+		// Keep the target on something that still needs work.
+		if (game.phase() == PHASE_ENCOUNTER && game.encounter().bugs[targetBug].fixed) {
+			for (int b = 0; b < game.encounter().bugCount; ++b)
+				if (!game.encounter().bugs[b].fixed) { targetBug = b; break; }
+		}
+		menuIndex = 0;
+	}
+
+	void finishRunIntoSave() {
+		outcome = applyRun(rec, game.record());
+		storeSave(loginBuf, rec);
+	}
+};
+
+// ============================================================================
+//  Small helpers
+// ============================================================================
+
+inline std::string fmt(const char *f, int a, int b = 0, int c = 0) {
+	char buf[160];
+	std::snprintf(buf, sizeof(buf), f, a, b, c);
+	return buf;
+}
+
+// Body text never runs wider than 80 columns, however wide the window is.
+inline int textWidth(int w) { return std::min(w, 80); }
+
+// Wraps `s` into the rect from row `y` down.  Returns the first free row.
+inline int para(CellGrid &gr, const Rect &r, int y, const std::string &s,
+                CellStyle st, int indent = 0) {
+	std::vector<std::string> lines;
+	const int w = textWidth(r.w - indent);
+	// A line that fits keeps its spacing (tables); wrapping would collapse it.
+	if (CellGrid::visualWidth(s) <= w) lines.push_back(s);
+	else CellGrid::wrap(s, w, lines);
+	for (size_t i = 0; i < lines.size() && y < r.y + r.h; ++i)
+		gr.textClipped(r.x + indent, y++, r.w - indent, lines[i], st);
+	return y;
+}
+
+// A button: framed, at least three rows so a thumb can hit it.
+inline void button(Ui &ui, const Rect &r, const std::string &label, const char *key,
+                   bool strong = false, bool dead = false) {
+	CellGrid &gr = ui.grid;
+	gr.box(r.x, r.y, r.w, r.h, dead ? CS_GHOST : strong ? CS_BRIGHT : CS_DIM);
+	const int tw = std::min(CellGrid::visualWidth(label), r.w - 2);
+	gr.textClipped(r.x + (r.w - tw) / 2, r.y + r.h / 2, r.w - 2, label,
+	               dead ? CS_GHOST : strong ? CS_BRIGHT : CS_NORMAL);
+	ui.hit(r, key);
+}
+
+} // namespace codam
