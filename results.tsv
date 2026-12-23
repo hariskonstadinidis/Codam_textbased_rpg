@@ -1,1 +1,5 @@
 commit	agent	hypothesis	predicted	measured	kept
+-	content	mirror all 18 M1 bugs (same category/readability/decoy/escalation/need), pools 6->12	bands hold within 2pt, fairness still 100%	n=20000 lay-exp 67.6->65.7, coder-exp 95.3->92.4 (unseen 65.4/92.7); fairness BROKEN 12/862488 setups need 13 days (two need-3 bugs on one board)	no (need axis changed next)
+-	content	printf_int_min need 3->2 (two need-3 printf bugs on one board)	fairness 100%, coder-exp ~93	n=2000 lay-exp 68.7 coder-exp 93.6; 6 setups still need 13 days, all with libft double need-3	yes (needed, see next rows)
+-	content	libft_substr_short need 3->2 (libft double need-3)	fairness 100%	n=2000 lay-exp 70.7 coder-exp 94.5; 862488/862488 cleared	yes
+-	content	printf_int_min need back to 3 (restore need share)	risk: fairness may break (two need-3 printf bugs)	n=2000 69.1/92.9, 862488/862488; n=20000 lay-exp 68.0 coder-exp 93.4; unseen 2^40 67.7/93.7; unseen 7777777777777 67.1/93.8; stubborn/one-note <=0.12; tools >=24.1%	yes

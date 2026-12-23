@@ -409,6 +409,184 @@ static const BugDefinition kBugs[] = {
  "     (Permission denied)\n"
  "write(2, \"sudo: unable to open log file\", 29) = 29",
  "The log directory belongs to the user that has to write in it."},
+// ------------------------------------------- milestone 1, second set -------
+// Appended after Born2beroot so that no earlier index moves.  Each entry has
+// a sibling above with the same category, readability, decoy, escalation and
+// need, so every pool keeps its mix.  Keep it that way when adding more.
+
+// ---------------------------------------------------------------- Libft ----
+{"libft_strtrim_leak", CAT_MEM, READ_PLAIN, CAT_MEM, true,
+ "Each time it trims a word, it borrows memory twice and gives back once.",
+ "==4242== 6 bytes in 1 blocks are definitely lost in loss record 1 of 1\n"
+ "==4242==    at 0x4848899: malloc (vg_replace_malloc.c:381)\n"
+ "==4242==    by 0x10924D: ft_substr (ft_substr.c:24)\n"
+ "==4242==    by 0x109388: ft_strtrim (ft_strtrim.c:31)\n"
+ "==4242== LEAK SUMMARY: definitely lost: 6 bytes in 1 blocks",
+ "The middle copy ft_strtrim made is freed before it returns."},
+
+{"libft_substr_short", CAT_MEM, READ_TECHNICAL, CAT_MEM, false,
+ "ft_substr mallocs len bytes for a string of len characters.",
+ "==4242== Invalid write of size 1\n"
+ "==4242==    at 0x109262: ft_substr (ft_substr.c:29)\n"
+ "==4242==  Address 0x4a8c045 is 0 bytes after a block of size 5 alloc'd\n"
+ "==4242==    at 0x4848899: malloc (vg_replace_malloc.c:381)",
+ "len + 1 now. The terminator has somewhere to live."},
+
+{"libft_double_free", CAT_MEM, READ_AMBIGUOUS, CAT_RUN, true,
+ "It crashes while tidying up, but only when the list has two or more items.",
+ "==4242== Invalid free() / delete / delete[] / realloc()\n"
+ "==4242==    at 0x484B27F: free (vg_replace_malloc.c:872)\n"
+ "==4242==    by 0x109355: ft_lstclear (ft_lstclear.c:24)\n"
+ "==4242==  Address 0x4a8c040 is 0 bytes inside a block of size 16 free'd\n"
+ "==4242==    at 0x484B27F: free (vg_replace_malloc.c:872)",
+ "Each node is released exactly once, and the next one is saved first.", 0, 2},
+
+{"libft_strncmp_short", CAT_RUN, READ_PLAIN, CAT_RUN, false,
+ "Ask the code to compare two different words and it answers: identical.",
+ "(gdb) break ft_strncmp\n"
+ "Breakpoint 1, ft_strncmp (s1=\"abc\", s2=\"abd\", n=3) at ft_strncmp.c:18\n"
+ "18          while (s1[i] && s1[i] == s2[i] && i < n - 1)\n"
+ "(gdb) finish\n"
+ "Value returned is $1 = 0\n"
+ "(gdb) print i\n"
+ "$2 = 1",
+ "The comparison stops at n characters, not one early."},
+
+{"libft_itoa_zero", CAT_RUN, READ_PLAIN, CAT_RUN, false,
+ "Ask the code to turn zero into text and the answer comes out empty.",
+ "(gdb) break ft_itoa\n"
+ "Breakpoint 1, ft_itoa (n=0) at ft_itoa.c:34\n"
+ "34          len = ft_digits(n);\n"
+ "(gdb) next\n"
+ "35          str = malloc(len + 1);\n"
+ "(gdb) print len\n"
+ "$1 = 0",
+ "Zero has one digit. ft_digits agrees now."},
+
+{"libft_dup_leak", CAT_SYS, READ_AMBIGUOUS, CAT_MEM, false,
+ "A long job gets partway through, then nothing new can be had.",
+ "dup(1)                                  = 1021\n"
+ "write(1021, \"line\\n\", 5)                = 5\n"
+ "dup(1)                                  = 1022\n"
+ "dup(1)                                  = 1023\n"
+ "dup(1)                                  = -1 EMFILE (Too many open files)",
+ "ft_putendl_fd writes to the descriptor it was given, not to a copy."},
+
+// -------------------------------------------------------- get_next_line ----
+{"gnl_error_leak", CAT_MEM, READ_PLAIN, CAT_MEM, true,
+ "When a read goes wrong, the borrowed memory is never given back.",
+ "==4242== 43 bytes in 1 blocks are definitely lost in loss record 1 of 1\n"
+ "==4242==    at 0x4848899: malloc (vg_replace_malloc.c:381)\n"
+ "==4242==    by 0x1092C4: get_next_line (get_next_line.c:38)\n"
+ "==4242==    by 0x109455: main (main.c:14)\n"
+ "==4242== LEAK SUMMARY: definitely lost: 43 bytes in 1 blocks",
+ "Every early return frees the read buffer on its way out."},
+
+{"gnl_stale_stash", CAT_MEM, READ_AMBIGUOUS, CAT_SYS, false,
+ "Close one file, open another, and old text turns up in the new one.",
+ "==4242== Invalid read of size 1\n"
+ "==4242==    at 0x109372: get_next_line (get_next_line.c:52)\n"
+ "==4242==  Address 0x4a8d0a0 is 0 bytes inside a block of size 17 free'd\n"
+ "==4242==    at 0x484B27F: free (vg_replace_malloc.c:872)\n"
+ "==4242==  Block was alloc'd for fd 3, read again after fd 3 was reopened",
+ "The stash is set to NULL when it is freed, so nothing old survives."},
+
+{"gnl_blank_line", CAT_RUN, READ_PLAIN, CAT_RUN, false,
+ "The code treats a blank line as the end of the text and stops there.",
+ "(gdb) break get_next_line.c:64\n"
+ "Breakpoint 1, get_next_line (fd=3) at get_next_line.c:64\n"
+ "64          if (line[0] == '\\n')\n"
+ "(gdb) print line\n"
+ "$1 = 0x4a8c0f0 \"\\n\"\n"
+ "(gdb) next\n"
+ "65              return (NULL);",
+ "A line holding only a newline is returned like any other line."},
+
+{"gnl_huge_buffer", CAT_RUN, READ_AMBIGUOUS, CAT_MEM, true,
+ "Make BUFFER_SIZE enormous and it dies before reading a thing.",
+ "(gdb) run\n"
+ "Program received signal SIGSEGV, Segmentation fault.\n"
+ "0x00005555555551d2 in get_next_line (fd=3) at get_next_line.c:41\n"
+ "41          buf[0] = '\\0';\n"
+ "(gdb) print sizeof(buf)\n"
+ "$1 = 10000001",
+ "The buffer comes from malloc, not from a stack that cannot hold it.", 0, 2},
+
+{"gnl_eintr", CAT_SYS, READ_TECHNICAL, CAT_SYS, false,
+ "A signal lands mid-read(), EINTR comes back, and it gives up on the fd.",
+ "read(3, 0x5591f2a012a0, 42)             = ? ERESTARTSYS\n"
+ "--- SIGALRM {si_signo=SIGALRM, si_code=SI_KERNEL} ---\n"
+ "rt_sigreturn({mask=[]})                 = -1 EINTR (Interrupted system call)\n"
+ "exit_group(1)                           = ?\n"
+ "+++ exited with 1 +++",
+ "An interrupted read is tried again instead of treated as the end.", 3},
+
+{"gnl_closes_fd", CAT_SYS, READ_PLAIN, CAT_SYS, false,
+ "It shuts a file it did not open, then the machine refuses the next read.",
+ "read(3, \"line one\\n\", 4096)             = 9\n"
+ "close(3)                                = 0\n"
+ "read(3, 0x5591f2a012a0, 4096)           = -1 EBADF (Bad file descriptor)\n"
+ "+++ exited with 1 +++",
+ "Closing the descriptor is left to whoever opened it."},
+
+// ------------------------------------------------------------ ft_printf ----
+{"printf_percent", CAT_RUN, READ_PLAIN, CAT_RUN, false,
+ "The code is asked for one percent sign and answers with two.",
+ "(gdb) break ft_convert\n"
+ "Breakpoint 1, ft_convert (c=37 '%', args=0x7fffffffe0a0) at ft_printf.c:21\n"
+ "21          if (c == '%')\n"
+ "(gdb) next\n"
+ "22              count += ft_putchar('%');\n"
+ "(gdb) next\n"
+ "23          count += ft_putchar(c);",
+ "%% prints once and moves on."},
+
+{"printf_int_min", CAT_RUN, READ_AMBIGUOUS, CAT_MEM, false,
+ "Hand it the smallest int there is and what comes out is garbage.",
+ "(gdb) break ft_putnbr\n"
+ "Breakpoint 1, ft_putnbr (n=-2147483648) at ft_putnbr.c:15\n"
+ "15              n = -n;\n"
+ "(gdb) next\n"
+ "17          if (n > 9)\n"
+ "(gdb) print n\n"
+ "$1 = -2147483648",
+ "The number is widened to long before its sign is flipped.", 3},
+
+{"printf_unsigned_sign", CAT_RUN, READ_PLAIN, CAT_RUN, false,
+ "Ask the code for a huge unsigned number and it answers with a negative one.",
+ "(gdb) break ft_putunsigned\n"
+ "Breakpoint 1, ft_putunsigned (n=-1) at ft_putunsigned.c:13\n"
+ "13          if (n > 9)\n"
+ "(gdb) ptype n\n"
+ "type = int\n"
+ "(gdb) print (unsigned int)n\n"
+ "$1 = 4294967295",
+ "%u takes an unsigned int, all the way down."},
+
+{"printf_uninit", CAT_MEM, READ_AMBIGUOUS, CAT_RUN, true,
+ "The very same call prints something different almost every time.",
+ "==4242== Conditional jump or move depends on uninitialised value(s)\n"
+ "==4242==    at 0x109412: ft_printf (ft_printf.c:48)\n"
+ "==4242==    by 0x1095A0: main (main.c:11)\n"
+ "==4242==  Uninitialised value was created by a heap allocation\n"
+ "==4242==    at 0x4848899: malloc (vg_replace_malloc.c:381)",
+ "The buffer is filled before anything reads from it."},
+
+{"printf_write_error", CAT_SYS, READ_TECHNICAL, CAT_SYS, true,
+ "With stdout closed, write() fails and ft_printf still returns a count.",
+ "close(1)                                = 0\n"
+ "write(1, \"hello\\n\", 6)                  = -1 EBADF (Bad file descriptor)\n"
+ "exit_group(6)                           = ?\n"
+ "+++ exited with 6 +++",
+ "A failed write makes ft_printf return -1, like the real one.", 0, 2},
+
+{"printf_wrong_fd", CAT_SYS, READ_PLAIN, CAT_SYS, false,
+ "The words leave through the machine's error channel, not its normal output.",
+ "write(2, \"hello \", 6)                   = 6\n"
+ "write(2, \"world\\n\", 6)                  = 6\n"
+ "exit_group(0)                           = ?\n"
+ "+++ exited with 0 +++",
+ "Everything goes to descriptor 1, where printf puts it."},
 };
 
 static const int kBugTableSize = static_cast<int>(sizeof(kBugs) / sizeof(kBugs[0]));
@@ -420,28 +598,28 @@ int                  bugCount()        { return kBugTableSize; }
 //  The projects.
 // ============================================================================
 
-static const int kLibftPool[]  = {0, 1, 2, 3, 4, 5};
-static const int kGnlPool[]    = {6, 7, 8, 9, 10, 11};
-static const int kPrintfPool[] = {12, 13, 14, 15, 16, 17};
+static const int kLibftPool[]  = {0, 1, 2, 3, 4, 5, 21, 22, 23, 24, 25, 26};
+static const int kGnlPool[]    = {6, 7, 8, 9, 10, 11, 27, 28, 29, 30, 31, 32};
+static const int kPrintfPool[] = {12, 13, 14, 15, 16, 17, 33, 34, 35, 36, 37, 38};
 static const int kB2brPool[]   = {18, 19, 20};
 
 static const ProjectDefinition kProjects[] = {
 {"libft", "Libft", "Your own standard library. Nothing else works until it does.",
- VOICE_LIBFT, kLibftPool, 6, {false, false, false},
+ VOICE_LIBFT, kLibftPool, 12, {false, false, false},
  "Evaluator: %s's Libft holds up. Every function does what it says. 100/100.",
  "Evaluator: %s's Libft holds up, bonus included, and it does not leak a byte. "
  "125/125.",
  "Evaluator: I ran %s's Libft and it is still broken. Come back when it is not."},
 
 {"get_next_line", "get_next_line", "One line at a time, from anywhere, forever.",
- VOICE_GNL, kGnlPool, 6, {false, false, false},
+ VOICE_GNL, kGnlPool, 12, {false, false, false},
  "Evaluator: %s's get_next_line reads the file. All of it. 100/100.",
  "Evaluator: %s's get_next_line reads the file, and several files, and leaks "
  "nothing doing it. 125/125.",
  "Evaluator: %s's get_next_line still loses the last line. That is a fail."},
 
 {"ft_printf", "ft_printf", "Reimplement printf. Variadic. No, you may not use printf.",
- VOICE_PRINTF, kPrintfPool, 6, {false, false, false},
+ VOICE_PRINTF, kPrintfPool, 12, {false, false, false},
  "Evaluator: %s's ft_printf matches the real one on every conversion. 100/100.",
  "Evaluator: %s's ft_printf matches the real one on every conversion and the "
  "bonus flags too. 125/125.",
