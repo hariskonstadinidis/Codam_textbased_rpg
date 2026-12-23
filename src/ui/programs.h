@@ -1,0 +1,766 @@
+#pragma once
+
+// ============================================================================
+//  The programs.  Every activity of the run lives in one of these.
+// ============================================================================
+
+#include <cstring>
+
+#include "chrome.h"
+
+namespace codam {
+
+// --- shared pieces -----------------------------------------------------------
+
+// Day counter and deadline bar.  Returns the next free row.
+inline int drawDeadline(Ui &ui, const Rect &r, int y) {
+	CellGrid &gr = ui.grid;
+	const Game &g = ui.game;
+	const bool panic = g.daysLeft() <= 2;
+	const CellStyle st = panic ? CS_ACCENT : CS_DIM;
+	int x = gr.text(r.x, y, panic ? "!! DEADLINE " : "DEADLINE ", st);
+	const int barW = std::min(g.deadline(), 16);
+	const int filled = std::min(barW, g.day() * barW / std::max(1, g.deadline()));
+	gr.bar(x, y, barW, filled, panic ? CS_ACCENT : CS_NORMAL, CS_GHOST);
+	x += barW + 1;
+	gr.text(x, y, fmt("day %d/%d", std::min(g.day() + 1, g.deadline()), g.deadline()),
+	        panic ? CS_ACCENT : CS_BRIGHT);
+	const int left = static_cast<int>(g.projectsRemaining().size());
+	const std::string rest = fmt(ui.narrow() ? "%d left" : left == 1 ? "%d project left"
+	                             : "%d projects left", left);
+	gr.text(r.x + r.w - CellGrid::visualWidth(rest), y, rest, CS_DIM);
+	return y + 1;
+}
+
+struct Mix { int count[CAT_COUNT] = {0, 0, 0}; int size = 0, best = 0; bool even = false; };
+
+inline Mix mixOf(const ProjectDefinition &pd) {
+	Mix m;
+	m.size = pd.bugPoolSize;
+	for (int k = 0; k < pd.bugPoolSize; ++k) m.count[bugDef(pd.bugPool[k]).category]++;
+	for (int c = 1; c < CAT_COUNT; ++c) if (m.count[c] > m.count[m.best]) m.best = c;
+	m.even = m.count[0] == m.count[1] && m.count[1] == m.count[2];
+	return m;
+}
+
+inline std::string mostly(const ProjectDefinition &pd) {
+	const Mix m = mixOf(pd);
+	if (m.even) return "an even mix of all three";
+	std::string out = "mostly ";
+	bool first = true;
+	for (int c = 0; c < CAT_COUNT; ++c) {
+		if (m.count[c] != m.count[m.best]) continue;
+		if (!first) out += " and ";
+		first = false;
+		out += std::string(categoryTag(c)) + " " + categoryGlyph(c);
+	}
+	return out;
+}
+
+// The log, typed out, newest at the bottom.
+inline void drawConsole(Ui &ui, const Rect &r) {
+	CellGrid &gr = ui.grid;
+	const std::vector<LogLine> &log = ui.game.log();
+	gr.hline(r.x, r.y, r.w, GL_H, CS_GHOST);
+	gr.text(r.x + 1, r.y, " OUTPUT ", CS_DIM);
+	if (ui.revealing()) {
+		const char *skip = ui.narrow() ? " tap to skip " : " [space] skip ";
+		gr.text(r.x + r.w - CellGrid::visualWidth(skip) - 1, r.y, skip, CS_DIM);
+		ui.hit(r, "Space");
+	}
+	const int innerH = r.h - 1, innerW = textWidth(r.w);
+
+	std::vector<std::pair<std::string, CellStyle> > rows;
+	const size_t upto = std::min(ui.logShown_ + 1, log.size());
+	const size_t from = (upto > 60) ? upto - 60 : 0;
+	for (size_t i = from; i < upto; ++i) {
+		std::string t = log[i].text;
+		if (i == ui.logShown_) { // the line being typed: cut at a UTF-8 boundary
+			int n = 0;
+			size_t b = 0;
+			while (b < t.size()) {
+				if ((static_cast<unsigned char>(t[b]) & 0xC0) != 0x80 && n++ == ui.revealCol_) break;
+				++b;
+			}
+			t.resize(b);
+		}
+		std::vector<std::string> wrapped;
+		CellGrid::wrap(t, innerW, wrapped);
+		for (size_t k = 0; k < wrapped.size(); ++k)
+			rows.push_back(std::make_pair(wrapped[k], styleOf(log[i].style)));
+	}
+
+	const int start = std::max(0, static_cast<int>(rows.size()) - innerH);
+	for (int i = start; i < static_cast<int>(rows.size()); ++i)
+		gr.textClipped(r.x, r.y + 1 + (i - start), innerW, rows[i].first, rows[i].second);
+
+	if (!ui.revealing() && !rows.empty() && (ui.still() || ui.blink_ < 0.5f)) {
+		const int last = static_cast<int>(rows.size()) - start - 1;
+		const int cx = r.x + CellGrid::visualWidth(rows.back().first);
+		if (last < innerH && cx < r.x + r.w) gr.put(cx, r.y + 1 + last, GL_BLOCK, CS_DIM);
+	}
+}
+
+// --- login and boot ----------------------------------------------------------
+
+static const char *kDisclaimer =
+	"A fan project, not affiliated with Codam. Do not type a real password.";
+
+inline void drawLogin(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const int w = std::min(52, gr.cols()), h = 15;
+	const int x = (gr.cols() - w) / 2, y = std::max(1, (gr.rows() - h - 5) / 2);
+	const Rect in = window(ui, Rect{x, y, w, h}, "intra login");
+	const Rect body{x + 2, in.y, w - 4, h - 1};
+	gr.text(body.x, y + 2, "Codam Coding College", CS_BRIGHT);
+	gr.text(body.x, y + 3, "Amsterdam", CS_DIM);
+
+	const bool cursor = ui.still() || ui.blink_ < 0.5f;
+	gr.text(body.x, y + 5, "login:", CS_NORMAL);
+	gr.textClipped(body.x + 8, y + 5, body.w - 9, ui.loginBuf, CS_BRIGHT);
+	if (!ui.onPassword && cursor)
+		gr.put(body.x + 8 + CellGrid::visualWidth(ui.loginBuf), y + 5, GL_BLOCK, CS_BRIGHT);
+	gr.text(body.x, y + 7, "passwd:", CS_NORMAL);
+	const std::string mask(ui.passBuf.size(), '*');
+	gr.textClipped(body.x + 8, y + 7, body.w - 9, mask, CS_BRIGHT);
+	if (ui.onPassword && cursor)
+		gr.put(body.x + 8 + static_cast<int>(mask.size()), y + 7, GL_BLOCK, CS_BRIGHT);
+
+	if (!ui.loginNotice.empty()) para(gr, body, y + 8, ui.loginNotice, CS_ACCENT);
+	else if (!ui.rec.lastLogin.empty())
+		para(gr, body, y + 8, "Last login: " + ui.rec.lastLogin, CS_DIM);
+
+	button(ui, Rect{body.x, y + 10, body.w, 3},
+	       ui.onPassword ? "[enter] log in" : "[enter] continue", "Enter", true);
+	// Tapping the login field asks the page for a keyboard (touch screens).
+	if (!ui.onPassword) ui.hit(body.x, y + 4, body.w, 3, "?");
+
+	const Rect foot{body.x, 0, body.w, gr.rows()};
+	int row = para(gr, foot, y + h + 1, "Type anything. Nobody is checking.", CS_DIM);
+	para(gr, foot, row + 1, kDisclaimer, CS_NORMAL);
+}
+
+inline void drawBoot(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	static const char *kBoot[] = {
+		"codam-bios 4.2.1 (c) 42 Network",
+		"cpu .................... ok",
+		"memory ................. ok",
+		"mounting /sgoinfre ..... ok",
+		"mounting /nfs/homes .... ok",
+		"checking pace system ... WARNING",
+		0, // the deadline
+		"loading intra profile ......",
+	};
+	const int n = sizeof(kBoot) / sizeof(kBoot[0]);
+	const int shown = ui.still() ? n : std::min(n, static_cast<int>(ui.bootTime_ * 9.0f));
+	const int x = ui.narrow() ? 1 : 4;
+	for (int i = 0; i < shown; ++i) {
+		const std::string line = kBoot[i] ? kBoot[i]
+			: fmt("  deadline in %d days", ui.game.deadline());
+		gr.text(x, 3 + i, line, std::strstr(line.c_str(), "WARNING") ? CS_ACCENT : CS_DIM);
+	}
+	if (shown >= n) {
+		gr.textClipped(x, 3 + n + 1, gr.cols() - x, "Welcome, " + ui.loginBuf + ".", CS_BRIGHT);
+		button(ui, Rect{x, 3 + n + 3, 24, 3}, "[enter] begin", "Enter", true);
+	}
+	ui.hit(0, 0, gr.cols(), gr.rows(), "Enter");
+}
+
+// --- mail --------------------------------------------------------------------
+
+// The briefing.  At the start of a run it is the activity; later it can be
+// reopened from the taskbar.
+inline void drawMail(Ui &ui, bool briefing) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), "mail", "1 message");
+	int y = r.y + 1;
+	y = para(gr, r, y, "From: pace system", CS_DIM);
+	y = para(gr, r, y, "Subject: Milestone 1", CS_BRIGHT);
+	gr.hline(r.x, y, textWidth(r.w), GL_H, CS_GHOST);
+	y += 2;
+	y = para(gr, r, y, "Three projects. One deadline. You pick the order.", CS_BRIGHT);
+	y = para(gr, r, y + 1, "Every project hides two bugs and shows you the symptoms. "
+	                       "Read them, then run the command that finds that kind of bug.",
+	         CS_NORMAL);
+	y = para(gr, r, y, "Every command costs one day. So does a failed evaluation.", CS_NORMAL);
+	y = para(gr, r, y + 1, fmt("You have %d days. Clear all three or you blackhole.",
+	                           ui.game.deadline()), CS_ACCENT);
+	const int sk = ui.game.startingSkill();
+	y = para(gr, r, y + 1, "You survived the Piscine, so one skill is already sharp:", CS_DIM);
+	y = para(gr, r, y, std::string(categoryTag(sk)) + " " + categoryGlyph(sk) + " " +
+	                   categoryName(sk) + " at Lv2. " + toolCommand(sk) +
+	                   " kills one of those in a single day.", CS_BRIGHT);
+	if (ui.rec.runs > 0) {
+		y = para(gr, r, y + 1, fmt("Runs: %d.  Cleared: %d.  Blackholed: %d.",
+		                           ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
+		if (ui.rec.bestScore > 0)
+			y = para(gr, r, y, fmt("Personal best: day %d.  Best grade: %d.",
+			                       ui.rec.bestScore, ui.rec.bestGrade), CS_DIM);
+	}
+	const int by = std::min(y + 1, r.y + r.h - 3);
+	const int bw = std::min(r.w, 36);
+	if (briefing) button(ui, Rect{r.x, by, bw, 3}, "[enter] open intra", "Enter", true);
+	else          button(ui, Rect{r.x, by, bw, 3}, "[esc] close", "Esc");
+}
+
+// --- intra -------------------------------------------------------------------
+
+inline void drawIntra(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), "intra",
+	                      ui.narrow() ? "" : ui.loginBuf + "@codam");
+	int y = drawDeadline(ui, r, r.y);
+	y = para(gr, r, y + 1, "Which one do you take on next?", CS_BRIGHT);
+	y = para(gr, r, y, "You cannot see their bugs yet -- only what each project "
+	                   "tends to be made of.", CS_DIM);
+	++y;
+
+	static const char *kNum[] = {"1", "2", "3"};
+	const std::vector<int> &rem = ui.game.projectsRemaining();
+	const int n = static_cast<int>(rem.size());
+	const int room = (r.y + r.h - y) / std::max(1, n);
+	const int h = std::max(4, std::min(ui.narrow() ? 8 : 6, room));
+	for (int i = 0; i < n; ++i, y += h) {
+		const ProjectDefinition &pd = projectDef(rem[i]);
+		const bool sel = ui.menuIndex == i;
+		const Rect box{r.x, y, r.w, h};
+		ui.hit(box, kNum[i % 3]);
+		gr.box(box.x, box.y, box.w, box.h, sel ? CS_BRIGHT : CS_GHOST,
+		       fmt("[%d] ", i + 1) + pd.name, sel ? CS_BRIGHT : CS_NORMAL);
+		const Rect in{box.x + 2, box.y + 1, box.w - 4, box.h - 2};
+		int row = in.y;
+		const Mix m = mixOf(pd);
+
+		if (in.h >= 4) row = para(gr, Rect{in.x, in.y, in.w, ui.narrow() ? in.h - 3 : 1},
+		                          row, pd.tagline, sel ? CS_NORMAL : CS_DIM);
+
+		// Pool weighting, shown honestly: this is the only information the
+		// player has before committing.
+		if (ui.narrow()) {
+			int x = in.x;
+			for (int c = 0; c < CAT_COUNT; ++c) {
+				const bool heavy = m.count[c] * 2 >= m.size;
+				x = gr.text(x, row, categoryTag(c), heavy ? CS_BRIGHT : CS_DIM);
+				x = gr.text(x, row, fmt(" %d ", m.count[c]), heavy ? CS_BRIGHT : CS_DIM);
+				++x;
+			}
+			++row;
+		} else {
+			int x = gr.text(in.x, row, "usually: ", CS_DIM);
+			for (int c = 0; c < CAT_COUNT; ++c) {
+				const bool heavy = m.count[c] * 2 >= m.size;
+				x = gr.text(x, row, categoryTag(c), heavy ? CS_BRIGHT : CS_DIM) + 1;
+				gr.bar(x, row, m.size, m.count[c], heavy ? CS_BRIGHT : CS_DIM, CS_GHOST);
+				x += m.size + 2;
+			}
+			++row;
+		}
+		if (row < in.y + in.h) {
+			// Say the quiet part: which of your skills this project rewards.
+			const bool strong = ui.game.stats().level[m.best] >= 2;
+			if (m.even)
+				para(gr, in, row, "an even mix of all three", CS_DIM);
+			else if (strong)
+				para(gr, in, row, std::string("your ") + toolCommand(m.best) +
+				     " is strong against what this usually holds", CS_NORMAL);
+			else
+				para(gr, in, row, std::string("you are weak against ") +
+				     categoryName(m.best) + " right now", CS_ACCENT);
+		}
+	}
+}
+
+// --- terminal ----------------------------------------------------------------
+
+// One bug on the board.  Returns the height used.
+inline int bugPanelHeight(const Ui &ui, int index, int w) {
+	const BugDefinition &bd = bugDef(ui.game.encounter().bugs[index].def);
+	std::vector<std::string> lines;
+	CellGrid::wrap(bd.symptom, w - 4, lines);
+	return static_cast<int>(lines.size()) + 5; // frame, could-be, warning, progress
+}
+
+inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
+	CellGrid &gr = ui.grid;
+	const EncounterState &e = ui.game.encounter();
+	const BugState &b = e.bugs[index];
+	const BugDefinition &bd = bugDef(b.def);
+	const bool selected = (ui.targetBug == index) && !b.fixed;
+	const int need = ui.game.needFor(index);
+
+	std::string tag;
+	if (b.fixed) tag = "FIXED";
+	else if (b.revealed) tag = std::string(categoryTag(bd.category)) + " " +
+	                           categoryGlyph(bd.category);
+	else tag = "[???]";
+
+	static const char *kNum[] = {"1", "2", "3"};
+	ui.hit(r, kNum[index % 3]);
+	// Selection is carried by the border plus a marker and a word -- never by
+	// colour alone.
+	gr.box(r.x, r.y, r.w, r.h, selected ? CS_BRIGHT : CS_GHOST,
+	       (selected ? "\xE2\x96\xB6 " : "") + fmt("BUG %d", index + 1),
+	       selected ? CS_BRIGHT : CS_DIM, tag, b.revealed ? CS_BRIGHT : CS_DIM);
+
+	const int iw = r.w - 4;
+	std::vector<std::string> lines;
+	CellGrid::wrap(bd.symptom, iw, lines);
+	int row = r.y + 1;
+	for (size_t i = 0; i < lines.size() && row < r.y + r.h - 4; ++i)
+		gr.textClipped(r.x + 2, row++, iw, lines[i], b.fixed ? CS_GHOST : CS_NORMAL);
+
+	row = r.y + r.h - 4;
+	// What is still on the table.  Elimination made visible -- this is the
+	// non-programmer's whole path through the game. (spec 5)
+	if (!b.fixed && !b.revealed) {
+		int cx = gr.text(r.x + 2, row, "could be ", CS_DIM);
+		for (int c = 0; c < CAT_COUNT; ++c) {
+			const bool out = b.ruledOut[c];
+			const int from = cx;
+			cx = gr.text(cx, row, categoryTag(c), out ? CS_GHOST : CS_NORMAL);
+			// Struck through, so it reads as ruled out without colour.
+			if (out) gr.hline(from, row, cx - from, GL_H, CS_GHOST);
+			cx += 1;
+		}
+	} else if (!b.fixed) {
+		gr.text(r.x + 2, row, std::string("confirmed ") + categoryName(bd.category), CS_DIM);
+	}
+	++row;
+
+	if (!b.fixed && bd.escalates && ui.game.config().telegraphs) {
+		const bool capped = b.extra >= ui.game.config().escalationCap;
+		// A bug that maxes out in one turn of neglect reads as a different
+		// kind of threat than one that gives you two.
+		const bool fast = bugEscalationRate(ui.game.config(), bd) >= ui.game.config().escalationCap;
+		const char *msg;
+		if (iw >= 40) msg = capped ? "!! spreading -- as bad as it gets"
+		                  : fast ? "!! spreads FAST if you work elsewhere"
+		                         : "!! spreads if you work elsewhere";
+		else msg = capped ? "!! as bad as it gets"
+		         : fast ? "!! spreads FAST if left" : "!! spreads if left";
+		gr.textClipped(r.x + 2, row, iw, msg, capped ? CS_DIM : CS_ACCENT);
+	}
+	++row;
+
+	int cx = gr.text(r.x + 2, row, "progress ", b.fixed ? CS_GHOST : CS_DIM);
+	gr.bar(cx, row, std::max(need, 2), std::min(b.progress, need),
+	       b.fixed ? CS_DIM : CS_BRIGHT, CS_DIM);
+	cx += std::max(need, 2);
+	gr.text(cx, row, fmt(" %d/%d", std::min(b.progress, need), need),
+	        b.fixed ? CS_GHOST : CS_NORMAL);
+}
+
+inline void drawTool(Ui &ui, const Rect &r, int t) {
+	CellGrid &gr = ui.grid;
+	const ProjectDefinition &pd = projectDef(ui.game.encounter().project);
+	const bool outOfDays = ui.game.day() >= ui.game.deadline();
+	const bool dead = pd.toolDisabled[t] || outOfDays;
+	static const char *kKey[] = {"v", "g", "s"};
+	static const char *kUp[] = {"V", "G", "S"};
+	ui.hit(r, kKey[t]);
+	gr.box(r.x, r.y, r.w, r.h, dead ? CS_GHOST : CS_DIM,
+	       std::string("[") + kUp[t] + "] " + toolCommand(t), dead ? CS_GHOST : CS_BRIGHT);
+	const int iw = r.w - 2;
+	const std::string tag = std::string(categoryTag(t)) + " " + categoryGlyph(t);
+	const std::string eff = pd.toolDisabled[t] ? "no code here"
+	                      : outOfDays ? "no days left"
+	                      : fmt("Lv%d \xE2\x86\x92 %d", ui.game.stats().level[t],
+	                            ui.game.progressFor(t));
+	const CellStyle es = dead ? CS_GHOST : ui.game.stats().level[t] >= 2 ? CS_BRIGHT : CS_DIM;
+	if (r.h >= 4) {
+		gr.textClipped(r.x + 1, r.y + 1, iw, toolLabel(t), dead ? CS_GHOST : CS_NORMAL);
+		gr.textClipped(r.x + 1, r.y + 2, iw, tag + "  " + eff, es);
+	} else {
+		gr.textClipped(r.x + 1, r.y + 1, iw, tag + " " + eff, es);
+	}
+}
+
+inline void drawEvaluate(Ui &ui, const Rect &r) {
+	CellGrid &gr = ui.grid;
+	bool clear = true;
+	for (int b = 0; b < ui.game.encounter().bugCount; ++b)
+		if (!ui.game.encounter().bugs[b].fixed) clear = false;
+	ui.hit(r, "e");
+	gr.box(r.x, r.y, r.w, r.h, clear ? CS_BRIGHT : CS_DIM, "[E] evaluate",
+	       clear ? CS_BRIGHT : CS_NORMAL);
+	const int iw = r.w - 2;
+	const char *note = clear ? "all fixed: pass" : "a day, if it fails";
+	if (r.h >= 4) {
+		gr.textClipped(r.x + 1, r.y + 1, iw, "Book evaluation", clear ? CS_BRIGHT : CS_NORMAL);
+		gr.textClipped(r.x + 1, r.y + 2, iw, note, CS_DIM);
+	} else {
+		gr.textClipped(r.x + 1, r.y + 1, iw, note, clear ? CS_BRIGHT : CS_DIM);
+	}
+}
+
+inline void drawTerminal(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const ProjectDefinition &pd = projectDef(ui.game.encounter().project);
+	const Rect r = window(ui, windowRect(ui),
+	                      std::string("terminal  ~/") + pd.id,
+	                      ui.narrow() ? "" : std::string(pd.name));
+	const int n = ui.game.encounter().bugCount;
+	int y = drawDeadline(ui, r, r.y);
+
+	if (ui.narrow()) {
+		// One bug per row, then what happened, then four thumb-sized buttons.
+		int h[4], total = 0;
+		for (int i = 0; i < n; ++i) total += h[i] = bugPanelHeight(ui, i, r.w);
+		for (int i = 0; i < n; ++i) {
+			drawBugPanel(ui, Rect{r.x, y, r.w, h[i]}, i);
+			y += h[i];
+		}
+		const int by = r.y + r.h - 6;
+		if (by - y >= 2) drawConsole(ui, Rect{r.x, y, r.w, by - y});
+		const int half = r.w / 2;
+		drawTool(ui, Rect{r.x, by, half, 3}, 0);
+		drawTool(ui, Rect{r.x + half, by, r.w - half, 3}, 1);
+		drawTool(ui, Rect{r.x, by + 3, half, 3}, 2);
+		drawEvaluate(ui, Rect{r.x + half, by + 3, r.w - half, 3});
+		return;
+	}
+
+	const int pw = r.w / n;
+	int ph = 0;
+	for (int i = 0; i < n; ++i) ph = std::max(ph, bugPanelHeight(ui, i, pw));
+	ph = std::max(ph, 8);
+	for (int i = 0; i < n; ++i)
+		drawBugPanel(ui, Rect{r.x + i * pw, y, i == n - 1 ? r.w - i * pw : pw, ph}, i);
+	y += ph;
+
+	const int by = r.y + r.h - 4;
+	drawConsole(ui, Rect{r.x, y, r.w, by - 1 - y});
+	int x = r.x;
+	for (int c = 0; c < CAT_COUNT; ++c) {
+		const int lv = ui.game.stats().level[c];
+		const CellStyle st = lv >= 2 ? CS_BRIGHT : CS_DIM;
+		x = gr.text(x, by - 1, std::string(categoryGlyph(c)) + " " + categoryName(c) +
+		                       fmt(" Lv%d", lv), st) + 3;
+	}
+	const std::string aim = fmt("aiming at BUG %d", ui.targetBug + 1);
+	gr.text(r.x + r.w - CellGrid::visualWidth(aim), by - 1, aim, CS_BRIGHT);
+	const int bw = r.w / 4;
+	for (int t = 0; t < TOOL_COUNT; ++t) drawTool(ui, Rect{r.x + t * bw, by, bw, 4}, t);
+	drawEvaluate(ui, Rect{r.x + 3 * bw, by, r.w - 3 * bw, 4});
+}
+
+// --- evaluation and skills ---------------------------------------------------
+
+// The evaluator's words for the project just passed.  They are the lines the
+// last action produced, so they stay up until the next action.  Returns the
+// height used.
+inline int drawVerdict(Ui &ui, const Rect &r) {
+	CellGrid &gr = ui.grid;
+	const std::vector<LogLine> &log = ui.game.log();
+	std::vector<std::pair<std::string, CellStyle> > rows;
+	for (size_t i = ui.game.lastActionStart(); i < log.size(); ++i) {
+		const std::string &t = log[i].text;
+		if (t.find_first_not_of("-= ") == std::string::npos) continue;
+		if (t.find("$ book evaluation") != std::string::npos) continue;
+		if (t.compare(0, 3, "\xE2\x94\x80") == 0) continue; // a rule
+		std::vector<std::string> wrapped;
+		CellGrid::wrap(t, textWidth(r.w - 4), wrapped);
+		for (size_t k = 0; k < wrapped.size(); ++k)
+			rows.push_back(std::make_pair(wrapped[k], styleOf(log[i].style)));
+	}
+	const int h = std::min(r.h, static_cast<int>(rows.size()) + 2);
+	const RunRecord &rr = ui.game.record();
+	std::string tag;
+	if (rr.projectsDone > 0)
+		tag = fmt("%d/125", rr.gradePerProject[rr.projectsDone - 1]);
+	gr.box(r.x, r.y, r.w, h, CS_DIM, "EVALUATION: PASSED", CS_BRIGHT, tag, CS_BRIGHT);
+	for (int i = 0; i < h - 2; ++i)
+		gr.textClipped(r.x + 2, r.y + 1 + i, r.w - 4, rows[i].first, rows[i].second);
+	return h;
+}
+
+inline void drawUpgrade(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), "evaluation + skills",
+	                      ui.narrow() ? "" : ui.loginBuf + "@codam");
+	int y = drawDeadline(ui, r, r.y);
+	y += drawVerdict(ui, Rect{r.x, y, r.w, ui.narrow() ? 8 : 7});
+	y = para(gr, r, y, ui.narrow() ? "Pick what you got better at."
+	         : "Pick what you got better at.  Lv2 halves your time against that kind "
+	           "of bug.", CS_BRIGHT);
+
+	static const char *kNum[] = {"1", "2", "3"};
+	int avail = 0;
+	for (int c = 0; c < CAT_COUNT; ++c)
+		if (ui.game.stats().level[c] < ui.game.config().maxLevel) ++avail;
+	const int todo = static_cast<int>(ui.game.projectsRemaining().size());
+	const int room = r.y + r.h - y - (ui.narrow() ? 0 : todo + 1);
+	const int h = std::max(3, std::min(ui.narrow() ? 7 : 5, room / std::max(1, avail)));
+
+	int slot = 0;
+	for (int c = 0; c < CAT_COUNT; ++c) {
+		if (ui.game.stats().level[c] >= ui.game.config().maxLevel) continue;
+		const bool sel = ui.menuIndex == slot;
+		const int lv = ui.game.stats().level[c];
+		const Rect box{r.x, y, r.w, h};
+		ui.hit(box, kNum[slot % 3]);
+		gr.box(box.x, box.y, box.w, box.h, sel ? CS_BRIGHT : CS_GHOST,
+		       fmt("[%d] ", slot + 1) + categoryGlyph(c) + " " + categoryName(c) +
+		       fmt(" Lv%d \xE2\x86\x92 %d", lv, lv + 1),
+		       sel ? CS_BRIGHT : CS_NORMAL);
+		const Rect in{box.x + 2, box.y + 1, box.w - 4, box.h - 2};
+		const std::string effect = lv + 1 == 2
+			? std::string(toolCommand(c)) + " does 2 progress a day, not 1: one day per bug."
+			: std::string("Every ") + categoryTag(c) + " bug is named before you start; "
+			  "the others are ruled out as " + categoryName(c) + " for free.";
+		para(gr, in, in.y, effect, sel ? CS_NORMAL : CS_DIM);
+		y += h;
+		++slot;
+	}
+	if (!ui.narrow()) {
+		y = para(gr, r, y, "Still to do:", CS_DIM);
+		for (int i = 0; i < todo && y < r.y + r.h; ++i, ++y) {
+			const ProjectDefinition &pd = projectDef(ui.game.projectsRemaining()[i]);
+			gr.text(r.x + 2, y, pd.name, CS_NORMAL);
+			gr.text(r.x + 20, y, mostly(pd), CS_DIM);
+		}
+	}
+}
+
+inline void drawEvaluationInfo(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), "evaluation", "esc closes");
+	const RunRecord &rr = ui.game.record();
+	int y = para(gr, r, r.y + 1, "A clean board passes for free. An evaluation with bugs "
+	             "left costs a day. 125/125 means no command came back empty.", CS_NORMAL);
+	y = para(gr, r, y + 1, rr.projectsDone ? "Passed so far:" : "Nothing passed yet.", CS_BRIGHT);
+	for (int i = 0; i < rr.projectsDone; ++i)
+		y = para(gr, r, y, std::string("  ") + projectDef(rr.projectOrder[i]).name +
+		         fmt("  %d/125", rr.gradePerProject[i]), CS_NORMAL);
+	button(ui, Rect{r.x, y + 1, std::min(r.w, 36), 3}, "[esc] close", "Esc");
+}
+
+inline void drawSkillsInfo(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), "skills", "esc closes");
+	int y = r.y + 1;
+	for (int c = 0; c < CAT_COUNT; ++c) {
+		const int lv = ui.game.stats().level[c];
+		y = para(gr, r, y, std::string(categoryTag(c)) + " " + categoryGlyph(c) + " " +
+		         categoryName(c) + fmt("  Lv%d", lv), lv >= 2 ? CS_BRIGHT : CS_NORMAL);
+		y = para(gr, r, y, std::string(toolCommand(c)) + ": " + toolTooltip(c), CS_DIM, 2) + 1;
+	}
+	button(ui, Rect{r.x, y, std::min(r.w, 36), 3}, "[esc] close", "Esc");
+}
+
+// intra and terminal, opened when the run is somewhere else.
+inline void drawIdle(Ui &ui, App app) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), app == APP_INTRA ? "intra" : "terminal",
+	                      "esc closes");
+	int y = drawDeadline(ui, r, r.y) + 1;
+	if (app == APP_INTRA) {
+		y = para(gr, r, y, "Still to do:", CS_BRIGHT);
+		for (size_t i = 0; i < ui.game.projectsRemaining().size(); ++i) {
+			const ProjectDefinition &pd = projectDef(ui.game.projectsRemaining()[i]);
+			y = para(gr, r, y, std::string("  ") + pd.name, CS_NORMAL);
+			y = para(gr, r, y, mostly(pd), CS_DIM, 4);
+		}
+	} else {
+		y = para(gr, r, y, "$ _", CS_BRIGHT);
+		y = para(gr, r, y, "No project open. Pick one in intra.", CS_DIM);
+	}
+	button(ui, Rect{r.x, y + 1, std::min(r.w, 36), 3}, "[esc] close", "Esc");
+}
+
+// --- records, settings, readme -----------------------------------------------
+
+inline void drawReport(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const RunRecord &r = ui.game.record();
+	const Rect w = window(ui, windowRect(ui), "records", "RUN COMPLETE");
+	const bool slim = ui.narrow();
+	int y = para(gr, w, w.y, fmt("Milestone 1 cleared in %d days. Best possible this run: %d.",
+	                             r.days, r.perfectDays), CS_BRIGHT);
+	y = para(gr, w, y + 1, slim ? "project        days best grade"
+	                            : "project           days   best   grade", CS_DIM);
+	gr.hline(w.x, y++, textWidth(w.w), GL_H, CS_GHOST);
+	const int c1 = slim ? 15 : 18, c2 = slim ? 20 : 25, c3 = slim ? 25 : 32;
+	for (int i = 0; i < r.projectsDone; ++i) {
+		const ProjectDefinition &pd = projectDef(r.projectOrder[i]);
+		gr.text(w.x, y, pd.name, CS_NORMAL);
+		gr.text(w.x + c1, y, fmt("%d", r.daysPerProject[i]), CS_BRIGHT);
+		gr.text(w.x + c2, y, fmt("%d", r.perfectPerProject[i]), CS_DIM);
+		gr.text(w.x + c3, y, fmt("%d/125", r.gradePerProject[i]),
+		        r.gradePerProject[i] >= 125 ? CS_BRIGHT : CS_NORMAL);
+		const int lost = r.daysPerProject[i] - r.perfectPerProject[i];
+		if (!slim)
+			gr.text(w.x + 43, y, lost > 0 ? fmt(lost == 1 ? "%d day to finding out"
+			        : "%d days to finding out", lost) : "clean", lost > 0 ? CS_DIM : CS_BRIGHT);
+		++y;
+		// A close call reads as a close call, not just a slower time.
+		if (r.maxExtraPerProject[i] >= ui.game.config().escalationCap &&
+		    ui.game.config().telegraphs)
+			y = para(gr, w, y, "!! a bug spread all the way", CS_ACCENT, 2);
+	}
+	const int slack = ui.game.deadline() - r.days;
+	y = para(gr, w, y, fmt(slack == 1 ? "TOTAL %d. %d day of the deadline left."
+	                       : "TOTAL %d. %d days of the deadline left.", r.days, slack), CS_NORMAL);
+
+	const int lost = r.days - r.perfectDays;
+	y = para(gr, w, y + 1, lost <= 0 ? std::string("That was the optimal line.")
+	         : fmt(lost == 1 ? "%d day went on finding out which bug was which."
+	                         : "%d days went on finding out which bug was which.", lost), CS_NORMAL);
+	if (ui.rec.bestScore > 0)
+		y = para(gr, w, y, fmt("Personal best: day %d.", ui.rec.bestScore) +
+		         (r.days < ui.rec.bestScore ? "  <- beaten" : ""), CS_DIM);
+	y = para(gr, w, y, fmt("runs %d  cleared %d  blackholed %d",
+	                       ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
+
+	const int by = w.y + w.h - 3;
+	if (by - y > 3) drawVerdict(ui, Rect{w.x, y + 1, w.w, by - y - 1});
+	button(ui, Rect{w.x, by, std::min(w.w, 32), 3}, "[R] run it again", "r", true);
+	if (CAN_QUIT && !slim) button(ui, Rect{w.x + 34, by, 20, 3}, "[Q] quit", "q");
+}
+
+inline void drawRecords(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), "records", "esc closes");
+	int y = para(gr, r, r.y + 1, ui.loginBuf + "'s record", CS_BRIGHT);
+	y = para(gr, r, y + 1, fmt("runs        %d", ui.rec.runs), CS_NORMAL);
+	y = para(gr, r, y, fmt("cleared     %d", ui.rec.clears), CS_NORMAL);
+	y = para(gr, r, y, fmt("blackholed  %d", ui.rec.blackholed), CS_NORMAL);
+	y = para(gr, r, y, ui.rec.bestScore ? fmt("best        day %d", ui.rec.bestScore)
+	                                    : std::string("best        not yet"), CS_NORMAL);
+	y = para(gr, r, y, fmt("best grade  %d/125", ui.rec.bestGrade), CS_NORMAL);
+	y = para(gr, r, y + 1, "Score is the day you finished. Lower is better.", CS_DIM);
+	button(ui, Rect{r.x, y + 1, std::min(r.w, 36), 3}, "[esc] close", "Esc");
+}
+
+inline void drawSettings(Ui &ui) {
+	const Rect r = window(ui, windowRect(ui), "settings", "esc closes");
+	const Settings &s = ui.set;
+	const auto onOff = [](bool b) { return std::string(b ? "on" : "off"); };
+	const std::string rows[] = {
+		"[1] sound          " + onOff(!s.muted),
+		"[2] typing volume  " + fmt("%d/4", s.typingVolume),
+		"[3] ui volume      " + fmt("%d/4", s.uiVolume),
+		"[4] scanlines      " + onOff(s.scanlines) + (ui.narrow() ? " (desktop)" : ""),
+		"[5] glow           " + onOff(s.glow),
+		"[6] reduced motion " + onOff(ui.still()),
+	};
+	static const char *kNum[] = {"1", "2", "3", "4", "5", "6"};
+	const int w = std::min(r.w, 44);
+	int y = r.y + 1;
+	for (int i = 0; i < 6; ++i, y += 3) button(ui, Rect{r.x, y, w, 3}, rows[i], kNum[i]);
+	button(ui, Rect{r.x, y + 1, w, 3}, "[esc] close", "Esc");
+}
+
+inline void drawReadme(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const Rect r = window(ui, windowRect(ui), "readme.txt", "esc closes");
+	int y = para(gr, r, r.y, "You fight your projects with debugging commands, and your "
+	             "deadline is your health bar.", CS_BRIGHT);
+	y = para(gr, r, y + 1, "Every project hides two bugs and shows you the symptoms. Pick a "
+	         "bug, run the command that finds that kind of bug, then book the evaluation. "
+	         "You do not need to know what valgrind is: a command that finds nothing tells "
+	         "you what it ruled out.", CS_NORMAL);
+	if (!ui.narrow()) {
+		y = para(gr, r, y + 1, "[1][2] aim at a bug   [V] valgrind   [G] gdb   [S] strace", CS_DIM);
+		y = para(gr, r, y, "[E] evaluate   [space] skip typing   [R] run again", CS_DIM);
+		y = para(gr, r, y, "[i] mail  [l] records  [o] settings  [n] sound  [m] motion", CS_DIM);
+	} else {
+		y = para(gr, r, y + 1, "Tap a bug to aim at it, then tap a command.", CS_DIM);
+	}
+	y = para(gr, r, y + 1, kDisclaimer, CS_ACCENT);
+	const int by = std::min(y + 1, r.y + r.h - 3);
+	button(ui, Rect{r.x, by, std::min(r.w, 36), 3}, "[esc] close", "Esc");
+}
+
+// --- blackhole ---------------------------------------------------------------
+
+// Big block letters, for the one screen that has earned them.
+struct BigGlyph { char ch; const char *rows[5]; };
+static const BigGlyph kBig[] = {
+	{'B', {"####.", "#...#", "####.", "#...#", "####."}},
+	{'L', {"#....", "#....", "#....", "#....", "#####"}},
+	{'A', {".###.", "#...#", "#####", "#...#", "#...#"}},
+	{'C', {".####", "#....", "#....", "#....", ".####"}},
+	{'K', {"#...#", "#..#.", "###..", "#..#.", "#...#"}},
+	{'H', {"#...#", "#...#", "#####", "#...#", "#...#"}},
+	{'O', {".###.", "#...#", "#...#", "#...#", ".###."}},
+	{'E', {"#####", "#....", "####.", "#....", "#####"}},
+	{'D', {"####.", "#...#", "#...#", "#...#", "####."}},
+};
+
+inline void drawBig(CellGrid &gr, int x, int y, const std::string &word, CellStyle s) {
+	for (size_t i = 0; i < word.size(); ++i, x += 6)
+		for (const BigGlyph &g : kBig)
+			if (g.ch == word[i])
+				for (int r = 0; r < 5; ++r)
+					for (int c = 0; c < 5; ++c)
+						if (g.rows[r][c] == '#') gr.put(x + c, y + r, GL_BLOCK, s);
+}
+
+inline void centred(Ui &ui, int y, const std::string &t, CellStyle s) {
+	std::vector<std::string> lines;
+	CellGrid::wrap(t, ui.grid.cols() - 2, lines);
+	for (size_t i = 0; i < lines.size(); ++i)
+		ui.grid.text((ui.grid.cols() - CellGrid::visualWidth(lines[i])) / 2,
+		             y + static_cast<int>(i), lines[i], s);
+}
+
+inline void drawBlackhole(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	int y = std::max(2, gr.rows() / 2 - 10);
+	if (ui.narrow()) {
+		drawBig(gr, (gr.cols() - 29) / 2, y, "BLACK", CS_ERROR);
+		drawBig(gr, (gr.cols() - 29) / 2, y + 6, "HOLED", CS_ERROR);
+		y += 13;
+	} else {
+		drawBig(gr, (gr.cols() - 59) / 2, y, "BLACKHOLED", CS_ERROR);
+		y += 8;
+	}
+	centred(ui, y, ui.loginBuf + " has been absorbed by the Black Hole.", CS_ERROR);
+	const int left = static_cast<int>(ui.game.projectsRemaining().size());
+	centred(ui, y + 2, fmt(left == 1 ? "day %d of %d, with %d project unfinished"
+	                       : "day %d of %d, with %d projects unfinished",
+	                       ui.game.record().days, ui.game.deadline(), left), CS_NORMAL);
+	centred(ui, y + 4, fmt("best possible line this run: day %d",
+	                       ui.game.record().perfectDays), CS_DIM);
+	centred(ui, y + 6, fmt("runs %d  cleared %d  blackholed %d",
+	                       ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
+	const int w = std::min(32, gr.cols() - 2);
+	button(ui, Rect{(gr.cols() - w) / 2, y + 8, w, 3}, "[R] run it again", "r", true);
+}
+
+// ============================================================================
+
+inline void compose(Ui &ui) {
+	ui.grid.clear();
+	ui.targets.clear();
+	const Phase p = ui.game.phase();
+	if (p == PHASE_LOGIN)     { drawLogin(ui);     return; }
+	if (p == PHASE_BOOT)      { drawBoot(ui);      return; }
+	if (p == PHASE_BLACKHOLE) { drawBlackhole(ui); return; }
+
+	switch (ui.app) {
+		case APP_MAIL:       drawMail(ui, false);    break;
+		case APP_README:     drawReadme(ui);         break;
+		case APP_SETTINGS:   drawSettings(ui);       break;
+		case APP_RECORDS:    drawRecords(ui);        break;
+		case APP_EVALUATION: drawEvaluationInfo(ui); break;
+		case APP_SKILLS:     drawSkillsInfo(ui);     break;
+		case APP_INTRA:
+		case APP_TERMINAL:   drawIdle(ui, ui.app);   break;
+		case APP_NONE:
+			switch (p) {
+				case PHASE_MILESTONE_START: drawMail(ui, true); break;
+				case PHASE_PROJECT_SELECT:  drawIntra(ui);      break;
+				case PHASE_ENCOUNTER:       drawTerminal(ui);   break;
+				case PHASE_UPGRADE:         drawUpgrade(ui);    break;
+				case PHASE_RUN_SUMMARY:     drawReport(ui);     break;
+				default: break;
+			}
+	}
+	if (!ui.narrow()) drawIcons(ui);
+	drawTaskbar(ui);
+}
+
+} // namespace codam

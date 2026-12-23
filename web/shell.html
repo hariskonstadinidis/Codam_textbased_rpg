@@ -28,15 +28,15 @@
 
   /* the monitor */
   .case{
-    width:100%; max-width:min(1320px, calc((100vh - 150px) * 1248 / 792 + 34px)); background:var(--case);
+    width:100%; max-width:min(1320px, calc((100vh - 150px) * 1188 / 704 + 34px)); background:var(--case);
     border:1px solid var(--case-hi); border-radius:14px;
     padding:16px 16px 0; box-shadow:0 40px 90px -30px #000, 0 0 0 1px #000 inset;
     display:flex; flex-direction:column;
   }
-  .screen{position:relative; border-radius:6px; overflow:hidden; background:#050b06; line-height:0}
+  .screen{position:relative; border-radius:6px; overflow:hidden; background:#06121f; line-height:0}
   canvas{
     display:block!important; width:100%!important; height:auto!important;
-    aspect-ratio:1248/792; background:#050b06; outline:none;
+    aspect-ratio:1188/704; background:#06121f; outline:none;
   }
   /* CRT treatment continued past the canvas edge */
   .screen::after{
@@ -169,7 +169,7 @@
         b.style.width = 100 * t[3] / st.cols + '%'; b.style.height = 100 * t[4] / st.rows + '%';
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
         b.addEventListener('click', function () {
-          Module._codam_click(t[0] === 'Enter' ? 10 : t[0].charCodeAt(0));
+          Module._codam_click({ Enter: 10, Esc: 27, Space: 32 }[t[0]] || t[0].charCodeAt(0));
         });
         screen.appendChild(b);
         return b;

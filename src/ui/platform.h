@@ -28,7 +28,9 @@ static const bool CAN_QUIT = false; // a page cannot close itself
 static std::vector<std::string> gClicks;
 
 extern "C" EMSCRIPTEN_KEEPALIVE void codam_click(int c) {
-	gClicks.push_back(c == '\n' ? std::string("Enter") : std::string(1, static_cast<char>(c)));
+	gClicks.push_back(c == 10 ? std::string("Enter") : c == 27 ? std::string("Esc")
+	                : c == 32 ? std::string("Space")
+	                : std::string(1, static_cast<char>(c)));
 }
 
 static std::string platformPopClick() {
@@ -36,6 +38,12 @@ static std::string platformPopClick() {
 	const std::string out = gClicks.front();
 	gClicks.erase(gClicks.begin());
 	return out;
+}
+
+static bool platformReducedMotion() {
+	return EM_ASM_INT({
+		return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
+	}) != 0;
 }
 
 static void platformPublish(const char *phase, uint64_t seed, int runs, int day,
@@ -61,6 +69,7 @@ static void platformPublish(const char *phase, uint64_t seed, int runs, int day,
 #else
 static const bool CAN_QUIT = true;
 static std::string platformPopClick() { return std::string(); }
+static bool platformReducedMotion() { return false; }
 static void platformPublish(const char *, uint64_t, int, int,
                             const std::vector<Target> &, int, int) {}
 #endif
