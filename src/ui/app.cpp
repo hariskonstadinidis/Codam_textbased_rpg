@@ -14,6 +14,7 @@
 #include "raylib.h"
 
 #include "programs.h"
+#include "sound.h"
 
 namespace codam {
 
@@ -325,12 +326,38 @@ struct AppRuntime {
 	bool        scripted     = false;
 	int         viewW = 0, viewH = 0;
 	float       viewDpr      = 0.0f;
+	Speaker     speaker;
+	float       clock        = 0.0f;
 	bool        report       = false;
 	bool        quit         = false;
 	bool        savedThisRun = false;
 };
 
 static AppRuntime *gApp = nullptr;
+
+// What just happened, in sound.  Every press clicks like the keyboard it is;
+// the run's turning points get their own.
+static void press(AppRuntime &A, const Keys &k) {
+	Ui &ui = A.ui;
+	const Phase phase = ui.game.phase();
+	const App app = ui.app;
+	const size_t said = ui.game.log().size();
+	handleInput(ui, k, A.quit);
+
+	if (ui.game.phase() != phase) {
+		if (ui.game.phase() == PHASE_BLACKHOLE) { A.speaker.ui(ui.set, SND_DOOM); return; }
+		if (phase == PHASE_ENCOUNTER) { A.speaker.ui(ui.set, SND_PASS); return; }
+	} else if (ui.app != app) {
+		A.speaker.ui(ui.set, SND_OPEN);
+		return;
+	} else if (phase == PHASE_ENCOUNTER) {
+		for (size_t i = said; i < ui.game.log().size(); ++i)
+			if (ui.game.log()[i].style == ST_ACCENT) { A.speaker.ui(ui.set, SND_ERROR); return; }
+	}
+	if (k.enter)      A.speaker.key(ui.set, SND_ENTER);
+	else if (k.space || k.chars == " ") A.speaker.key(ui.set, SND_SPACE);
+	else              A.speaker.type(ui.set, A.clock);
+}
 
 // What the page (and the browser tests) may know about the game.
 static void publish(Ui &ui) {
@@ -411,13 +438,16 @@ static void frameStep() {
 	fitScreen(A);
 	const float dt = A.scripted ? (1.0f / 60.0f) : GetFrameTime();
 	ui.blink_ = std::fmod(ui.blink_ + dt, 1.0f);
+	A.clock += dt;
+	// The boot screen prints nine lines a second; output types itself.
+	const bool booting = ui.game.phase() == PHASE_BOOT && ui.bootTime_ < 1.0f;
 	if (ui.game.phase() == PHASE_BOOT) ui.bootTime_ += dt;
-	ui.advanceReveal(dt);
+	if (ui.advanceReveal(dt) > 0 || (booting && !ui.still())) A.speaker.type(ui.set, A.clock);
 	if (ui.shake_ > 0.0f) ui.shake_ = std::max(0.0f, ui.shake_ - dt * 26.0f);
 
 	if (!A.scripted || (A.frame % 2 == 0)) {
 		const std::vector<Keys> keys = gatherKeys(ui, A.script, A.scriptPos, A.scripted);
-		for (size_t i = 0; i < keys.size(); ++i) handleInput(ui, keys[i], A.quit);
+		for (size_t i = 0; i < keys.size(); ++i) press(A, keys[i]);
 	}
 
 	if (ui.game.runOver() && !A.savedThisRun) {
@@ -483,6 +513,7 @@ int runApp(int argc, char **argv) {
 	SetExitKey(0);
 
 	app.font = loadTerminalFont(FONTSIZE);
+	if (!ui.scripted) app.speaker.open();
 
 	ui.set.load();
 	if (platformReducedMotion()) ui.forceStill = true;

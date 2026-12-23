@@ -80,7 +80,7 @@ struct Ui {
 		if (!revealing()) return 0;
 		if (still()) { skipReveal(); return 0; }
 		int typed = 0;
-		revealAcc_ += dt * 900.0f; // characters per second
+		revealAcc_ += dt * 450.0f; // characters per second
 		while (revealAcc_ >= 1.0f && revealing()) {
 			revealAcc_ -= 1.0f;
 			const std::string &line = game.log()[logShown_].text;

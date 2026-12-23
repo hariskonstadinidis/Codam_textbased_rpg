@@ -59,6 +59,33 @@
     }
   };
 
+  // Sounds are synthesised by the game and played here.  Browsers only allow
+  // audio after a gesture, so the context waits for the first one.
+  window.codamAudio = (function () {
+    var raw = {}, bufs = {}, ctx = null;
+    function unlock() {
+      var C = window.AudioContext || window.webkitAudioContext;
+      if (!ctx && C) ctx = new C();
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+    }
+    ['pointerdown', 'touchend', 'keydown'].forEach(function (t) { window.addEventListener(t, unlock, true); });
+    return {
+      played: 0,
+      load: function (id, samples, rate) { raw[id] = { samples: samples, rate: rate }; },
+      play: function (id, pitch, gain) {
+        if (!ctx || ctx.state !== 'running' || !raw[id]) return;
+        if (!bufs[id]) {
+          bufs[id] = ctx.createBuffer(1, raw[id].samples.length, raw[id].rate);
+          bufs[id].getChannelData(0).set(raw[id].samples);
+        }
+        var src = ctx.createBufferSource(), vol = ctx.createGain();
+        src.buffer = bufs[id]; src.playbackRate.value = pitch; vol.gain.value = gain;
+        src.connect(vol); vol.connect(ctx.destination); src.start();
+        this.played++;
+      }
+    };
+  })();
+
   function powerOn() {
     var s = document.getElementById('start');
     if (s.hidden) return;
