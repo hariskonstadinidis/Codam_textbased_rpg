@@ -453,7 +453,58 @@ needing this scaffolding rebuilt.
 
 ---
 
+## Iteration 11 — the pool doubles, 18 bugs to 36
+
+**Change.** Each of the 18 milestone-1 bugs got a sibling with the same
+category, readability, decoy, escalation flag and rate. Pools are now 12 per
+project, 66 boards each instead of 15. The new entries sit after Born2beroot in
+the table so no old index moved.
+
+**What broke.** Copying `baseNeed` too broke fairness: 12 of 862 488 setups
+needed 13 days, because one board could now draw two 3-need bugs.
+`libft_substr_short` therefore stays at the default need, although the bug it
+mirrors (`libft_strlcpy_overrun`) needs 3. `gnl_eintr` and `printf_int_min`
+keep need 3, so 5 of 36 bugs need 3 where a like-for-like copy would give 6.
+**Do not give a pool another 3-need bug without running the fairness proof.**
+
+**Result, n = 20 000.** Fairness: all 862 488 setups cleared.
+
+| seeds | lay-expert | coder-expert | stubborn | one-note |
+| --- | --- | --- | --- | --- |
+| tuning, before (18 bugs) | 67.6% | 95.3% | 0.10% | 0.01% |
+| tuning, after | 68.0% | 93.4% | 0.12% | 0.11% |
+| offset 2^40 | 67.7% | 93.7% | 0.09% | 0.09% |
+| offset 7777777777777 | 67.1% | 93.8% | 0.12% | 0.09% |
+
+Other strategies on the tuning seeds: lay 45.6%, coder 77.8%, random 0.0%,
+perfect 100.0%. No tool fell below 24.1% of commands. Deadline unchanged at 12.
+
+---
+
+## Iteration 12 — Lv3 deals 3 progress (measured, not applied)
+
+**Prediction.** Stacking to Lv3 loses because it only buys information. If a
+matching command at Lv3 also dealt 3 progress, one hit would kill a 3-need or
+once-escalated bug, and the penalty would roughly halve without reversing.
+
+**Measured** on a scratch copy of the engine (`progressFor` and `idealDaysFor`),
+n = 20 000, win rate:
+
+| | spread | stack, current rule | stack, Lv3 = 3 progress |
+| --- | --- | --- | --- |
+| coder-expert | 93.4% | 88.2% (-5.2) | 89.0% (-4.4) |
+| lay-expert | 68.0% | 64.1% (-3.9) | 65.9% (-2.1) |
+
+Fairness with the variant: 862 488 of 862 488. Spread play and the other
+strategies did not move. **Stacking still loses**, so the rule alone does not
+make Lv3 a real choice. The engine in the repo is unchanged.
+
+---
+
 ## Current baseline — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
+
+The table below was measured on the 18-bug pool. Win rates for the 36-bug pool
+are in iteration 11; the other columns have not been re-measured.
 
 | strategy | win | avg days | floor | over perfect | repeats button |
 | --- | --- | --- | --- | --- | --- |
@@ -497,7 +548,7 @@ no deadline retune was needed this time.)
 | 4 | Tension | 3 | The bar goes amber in the last two days and the blackhole screen lands. But I have not verified that the last day *feels* different from the first. |
 | 5 | Progression | 4 | The upgrade screen states the arithmetic ("1 progress per day → 2"), and the choice changes the optimal line in 100% of runs. |
 | 6 | Fairness | **5** | 100.0% for `perfect` over 20 000 runs, measured, and the 9-day budget was rejected precisely because it broke this. |
-| 7 | Variety | 3 | 18 bugs, 15 board combinations per project, perfect line spread d6–d10. But run 5 will start repeating symptom lines. §14 q6 is unanswered. |
+| 7 | Variety | 3 | 36 bugs, 66 board combinations per project. Repeats come later than with 18, but how many runs stay fresh is unmeasured. §14 q6 is unanswered. |
 | 8 | Readability | 4 | The board reads in about two seconds (verified against a screenshot, not asserted). |
 | 9 | Theme | 4 | Real valgrind/gdb/strace output, intra login, the −42 gag, the Pace deadline, distinct project voices. Born2beroot deferred. |
 | 10 | Pace | 4 | The typewriter is skippable and a command keypress acts immediately instead of only skipping; reduced-motion toggle on `M`. |

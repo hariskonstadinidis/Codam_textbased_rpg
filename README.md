@@ -5,8 +5,8 @@
 
 An old-school RPG in an ASCII terminal. You are a Codam student. The curriculum
 projects are the monsters. Your attacks are debugging commands — `valgrind`,
-`gdb`, `strace`. Every project hides two bugs and shows you the symptoms; read
-them, hit them with the right command, pass the peer evaluation. Level up
+`gdb`, `strace`. Every project hides two bugs, drawn from a pool of twelve, and shows you the
+symptoms; read them, hit them with the right command, pass the peer evaluation. Level up
 Memory, Runtime or Systems. Clear all three projects before the deadline, or
 you get **BLACKHOLED** — with your own intra login on the screen.
 
@@ -18,11 +18,14 @@ health bar.**
 Needs a C++17 compiler and raylib. Nothing else.
 
 ```
-make          # the game
+make          # the game (expects raylib where the linker can find it)
 ./codam
 
 make sim      # the headless simulation harness
 ./codam-sim -n 20000
+
+make web RAYLIB_WEB_SRC=/path/to/raylib/src   # browser build, needs emscripten
+./eval.sh full                                # every release check; see the script header
 ```
 
 ## How you play it
@@ -42,12 +45,14 @@ Every command costs one day. So does a failed evaluation. A command that finds
 nothing is not a failure — it rules a category out, and the game says so in
 plain language underneath the real tool output.
 
-**You do not need to know what valgrind is.** Every symptom is written in
-everyday words that match the words on the buttons, every category carries a
-text tag and a distinct shape, and a wrong command tells you what it eliminated.
-Knowing the tools saves you days; it is never required. That claim is
-[measured, not asserted](TUNING.md) — a non-programmer playing carefully clears
-the milestone 67% of the time.
+**You do not need to know what valgrind is.** Half of the symptoms are written in
+everyday words that match the words on the buttons; the other half are technical
+or honestly ambiguous. Every category carries a text tag and a distinct shape,
+and a wrong command tells you what it eliminated. Knowing the tools saves you
+days; it is never required. That claim is [measured in simulation](TUNING.md): a
+modelled player who reads only the everyday symptoms, and plays the rest
+optimally, clears the milestone 68% of the time. It has not been tested on
+people.
 
 ## What is where
 
@@ -79,14 +84,15 @@ interesting ones as flags so you can re-measure before committing to a change:
 ./codam --seed 7 --script '21gsse321gse111gve' --report
 ```
 
-`--script` replays a run headlessly, which is how the screenshots and the
-end-to-end checks are made.
+`--script` drives the game from a string of key presses. It opens a window like a
+normal launch; add `--frames N` to make it exit by itself.
 
 ## Where it stands
 
 Honestly judged against twelve traits, with numbers, in
 **[TUNING.md](TUNING.md)**. The short version: fairness is verified (a player
-who knows every category clears 100% of 20 000 runs), autopilot is punished,
+who knows every category clears all 862 488 possible board and starting-skill
+setups), autopilot is punished,
 all three commands get used — and the weakest trait is per-turn decision
 density.
 
