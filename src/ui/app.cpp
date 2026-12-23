@@ -19,6 +19,7 @@
 #include "../core/engine.h"
 #include "../core/save.h"
 #include "cellgrid.h"
+#include "platform.h"
 
 namespace codam {
 
@@ -102,6 +103,13 @@ struct Ui {
 	int    lastGrade   = 0;
 
 	uint64_t seed = 1;
+
+	// Clickable regions, rebuilt on every compose.  A click or tap is turned
+	// into the same key press the keyboard would send.
+	std::vector<Target> targets;
+	void hit(int x, int y, int w, int h, const char *key) {
+		targets.push_back(Target{key, x, y, w, h});
+	}
 
 	Ui() : grid(COLS, ROWS) {}
 
@@ -309,6 +317,7 @@ static void drawBugPanel(Ui &ui, int x, int y, int w, int h, int index) {
 		tagStyle = CS_DIM;
 	}
 
+	ui.hit(x, y, w, h, index == 0 ? "1" : index == 1 ? "2" : "3");
 	gr.box(x, y, w, h, selected ? CS_NORMAL : CS_GHOST, title,
 	       selected ? CS_BRIGHT : CS_DIM, tag, tagStyle);
 	// Selection is carried by the border brightness plus one marker in the
@@ -377,6 +386,7 @@ static void drawButtons(Ui &ui, int y) {
 		const CellStyle frame = dead ? CS_GHOST : CS_DIM;
 		char title[64];
 		std::snprintf(title, sizeof(title), "[%c] %s", kKeys[t], toolCommand(t));
+		ui.hit(x, y, 26, 4, t == 0 ? "v" : t == 1 ? "g" : "s");
 		gr.box(x, y, 26, 4, frame, title, dead ? CS_GHOST : CS_BRIGHT);
 		// The plain label gets the whole line; the category tag and glyph sit
 		// with the arithmetic underneath, where they do not crowd it.
@@ -404,6 +414,7 @@ static void drawButtons(Ui &ui, int y) {
 			if (!ui.game.encounter().bugs[b].fixed) return false;
 		return true;
 	}();
+	ui.hit(x, y, 26, 4, "e");
 	gr.box(x, y, 26, 4, clear ? CS_NORMAL : CS_DIM, "[E] evaluate",
 	       clear ? CS_BRIGHT : CS_NORMAL);
 	gr.textClipped(x + 2, y + 1, 22, "Book the evaluation",
@@ -459,7 +470,10 @@ static void drawLogin(Ui &ui) {
 		gr.text(28, 19, "Last login: " + ui.rec.lastLogin, CS_GHOST);
 
 	gr.text(28, 20, "[enter] continue", CS_DIM);
-	gr.text(2, 35, "Type anything. Nobody is checking.", CS_GHOST);
+	ui.hit(26, 9, 52, 13, "Enter");
+	gr.text(2, 31, "Type anything. Nobody is checking.", CS_DIM);
+	gr.text(2, 33, "A fan project, not affiliated with Codam.", CS_NORMAL);
+	gr.text(2, 34, "Do not type a real password.", CS_NORMAL);
 }
 
 static void drawBoot(Ui &ui) {
@@ -486,6 +500,7 @@ static void drawBoot(Ui &ui) {
 		gr.text(4, 5 + n + 1, "Welcome, " + ui.loginBuf + ".", CS_BRIGHT);
 		gr.text(4, 5 + n + 3, "[enter] begin", CS_NORMAL);
 	}
+	ui.hit(0, 0, COLS, ROWS, "Enter");
 }
 
 static void drawMilestoneStart(Ui &ui) {
@@ -521,6 +536,7 @@ static void drawMilestoneStart(Ui &ui) {
 		}
 	}
 	gr.text(14, 22, "[enter] pick your first project", CS_BRIGHT);
+	ui.hit(12, 4, 80, 20, "Enter");
 }
 
 // ============================================================================
@@ -542,6 +558,8 @@ static void drawProjectSelect(Ui &ui) {
 		const bool sel = (ui.menuIndex == static_cast<int>(i));
 		char title[64];
 		std::snprintf(title, sizeof(title), "[%d] %s", static_cast<int>(i) + 1, pd.name);
+		static const char *kNum[] = {"1", "2", "3"};
+		ui.hit(4, y, COLS - 8, 5, kNum[i % 3]);
 		gr.box(4, y, COLS - 8, 5, sel ? CS_NORMAL : CS_GHOST, title,
 		       sel ? CS_BRIGHT : CS_DIM);
 		gr.textClipped(6, y + 1, COLS - 12, pd.tagline, sel ? CS_NORMAL : CS_DIM);
@@ -579,23 +597,49 @@ static void drawProjectSelect(Ui &ui) {
 	gr.text(2, 35, "[1][2][3] or [up][down] then [enter]", CS_GHOST);
 }
 
+// The evaluator's words for the project just passed.  They are the lines the
+// last action produced, so they stay up until the next action.
+static void drawEvaluation(Ui &ui, int x, int y, int w, int h) {
+	CellGrid &gr = ui.grid;
+	const RunRecord &r = ui.game.record();
+	const std::vector<LogLine> &log = ui.game.log();
+	char tag[48] = "";
+	if (r.projectsDone > 0)
+		std::snprintf(tag, sizeof(tag), "%s  %d/125",
+		              projectDef(r.projectOrder[r.projectsDone - 1]).name,
+		              r.gradePerProject[r.projectsDone - 1]);
+	gr.box(x, y, w, h, CS_DIM, "EVALUATION: PASSED", CS_BRIGHT, tag, CS_BRIGHT);
+	int row = y + 1;
+	for (size_t i = ui.game.lastActionStart(); i < log.size() && row < y + h - 1; ++i) {
+		if (log[i].text.empty() || log[i].text.find_first_not_of("-=\xE2\x94\x80 ") == std::string::npos)
+			continue;
+		if (log[i].text.find("$ book evaluation") != std::string::npos) continue;
+		std::vector<std::string> wrapped;
+		CellGrid::wrap(log[i].text, w - 4, wrapped);
+		for (size_t k = 0; k < wrapped.size() && row < y + h - 1; ++k)
+			gr.textClipped(x + 2, row++, w - 4, wrapped[k], styleOf(log[i].style));
+	}
+}
+
 static void drawUpgrade(Ui &ui) {
 	CellGrid &gr = ui.grid;
 	drawHeader(ui, "level up");
-	gr.text(4, 4, "Project passed. Pick what you got better at.", CS_BRIGHT);
-	gr.text(4, 5, "This is the whole progression: Lv2 halves your time against "
-	              "that kind of bug.", CS_DIM);
+	drawEvaluation(ui, 4, 3, COLS - 8, 7);
+	gr.text(4, 10, "Pick what you got better at.  Lv2 halves your time against "
+	              "that kind of bug.", CS_BRIGHT);
 
 	int slot = 0;
 	for (int c = 0; c < CAT_COUNT; ++c) {
 		if (ui.game.stats().level[c] >= ui.game.config().maxLevel) continue;
-		const int y = 8 + slot * 6;
+		const int y = 11 + slot * 5;
 		const bool sel = (ui.menuIndex == slot);
 		const int lv = ui.game.stats().level[c];
 		char title[96];
 		std::snprintf(title, sizeof(title), "[%d] %s %s %s  Lv%d \xE2\x86\x92 Lv%d",
 		              slot + 1, categoryTag(c), categoryGlyph(c), categoryName(c),
 		              lv, lv + 1);
+		static const char *kNum[] = {"1", "2", "3"};
+		ui.hit(4, y, COLS - 8, 5, kNum[slot % 3]);
 		gr.box(4, y, COLS - 8, 5, sel ? CS_NORMAL : CS_GHOST, title,
 		       sel ? CS_BRIGHT : CS_DIM);
 		gr.textClipped(6, y + 1, COLS - 12,
@@ -612,11 +656,6 @@ static void drawUpgrade(Ui &ui) {
 		for (size_t k = 0; k < el.size() && k < 2; ++k)
 			gr.textClipped(6, y + 2 + static_cast<int>(k), COLS - 12, el[k],
 			               sel ? CS_BRIGHT : CS_NORMAL);
-		if (el.size() < 2)
-			gr.textClipped(6, y + 3, COLS - 12,
-			               lv + 1 == 2 ? "the biggest single saving in the game"
-			                           : "buys information instead of speed",
-			               CS_DIM);
 		slot++;
 	}
 	gr.box(4, 26, COLS - 8, 5, CS_GHOST, "STILL TO DO", CS_DIM);
@@ -627,16 +666,23 @@ static void drawUpgrade(Ui &ui) {
 		for (int k = 0; k < pd.bugPoolSize; ++k) count[bugDef(pd.bugPool[k]).category]++;
 		int bestC = 0;
 		for (int c2 = 1; c2 < CAT_COUNT; ++c2) if (count[c2] > count[bestC]) bestC = c2;
-		const bool mixed = count[bestC] * 2 <= pd.bugPoolSize;
+		// Only call it even when it is: ft_printf leans without a majority.
+		const bool mixed = count[0] == count[1] && count[1] == count[2];
 		int x2 = gr.text(6, ry, pd.name, CS_NORMAL);
 		x2 = gr.text(x2, ry, " ", CS_DIM);
 		while (x2 < 30) x2 = gr.text(x2, ry, " ", CS_DIM);
 		if (mixed) gr.text(x2, ry, "an even mix of all three", CS_DIM);
 		else {
 			x2 = gr.text(x2, ry, "mostly ", CS_DIM);
-			x2 = gr.text(x2, ry, categoryTag(bestC), CS_BRIGHT);
-			x2 = gr.text(x2, ry, " ", CS_DIM);
-			gr.text(x2, ry, categoryGlyph(bestC), CS_BRIGHT);
+			bool first = true;
+			for (int c2 = 0; c2 < CAT_COUNT; ++c2) {
+				if (count[c2] != count[bestC]) continue;
+				if (!first) x2 = gr.text(x2, ry, " and ", CS_DIM);
+				first = false;
+				x2 = gr.text(x2, ry, categoryTag(c2), CS_BRIGHT);
+				x2 = gr.text(x2, ry, " ", CS_DIM);
+				x2 = gr.text(x2, ry, categoryGlyph(c2), CS_BRIGHT);
+			}
 		}
 		ry++;
 	}
@@ -735,8 +781,10 @@ static void drawSummary(Ui &ui) {
 		               CS_DIM);
 	}
 
-	gr.text(2, 27, "Score is the day you finished. Lower is better.", CS_DIM);
-	gr.text(2, 34, "[R] run it again      [Q] quit", CS_BRIGHT);
+	drawEvaluation(ui, 0, 25, COLS, 8);
+	gr.text(2, 33, "Score is the day you finished. Lower is better.", CS_DIM);
+	gr.text(2, 34, CAN_QUIT ? "[R] run it again      [Q] quit" : "[R] run it again", CS_BRIGHT);
+	ui.hit(0, 33, 40, 3, "r");
 }
 
 static void drawBlackhole(Ui &ui) {
@@ -756,7 +804,8 @@ static void drawBlackhole(Ui &ui) {
 	std::snprintf(buf, sizeof(buf), "runs %d   cleared %d   blackholed %d",
 	              ui.rec.runs, ui.rec.clears, ui.rec.blackholed);
 	gr.text((COLS - CellGrid::visualWidth(buf)) / 2, 22, buf, CS_GHOST);
-	gr.text((COLS - 30) / 2, 26, "[R] run it again      [Q] quit", CS_DIM);
+	gr.text((COLS - 30) / 2, 26, CAN_QUIT ? "[R] run it again      [Q] quit" : "        [R] run it again", CS_BRIGHT);
+	ui.hit((COLS - 30) / 2 - 2, 25, 34, 3, "r");
 }
 
 // ============================================================================
@@ -765,6 +814,7 @@ static void drawBlackhole(Ui &ui) {
 
 static void compose(Ui &ui) {
 	ui.grid.clear();
+	ui.targets.clear();
 	switch (ui.game.phase()) {
 		case PHASE_LOGIN:           drawLogin(ui);          break;
 		case PHASE_BOOT:            drawBoot(ui);           break;
@@ -828,30 +878,69 @@ struct Keys {
 	bool left = false, right = false, space = false, escape = false;
 };
 
-static Keys gatherKeys(const std::string &script, size_t &scriptPos, bool scripted) {
+static Keys keysFor(const std::string &name) {
 	Keys k;
+	if (name == "Enter") k.enter = true;
+	else k.chars = name;
+	return k;
+}
+
+// Every press becomes its own Keys, read from raylib's queues rather than from
+// key state: a tap that starts and ends between two frames still counts.
+static std::vector<Keys> gatherKeys(Ui &ui, const std::string &script,
+                                    size_t &scriptPos, bool scripted) {
+	std::vector<Keys> out;
 	if (scripted) {
 		if (scriptPos < script.size()) {
+			Keys k;
 			const char c = script[scriptPos++];
 			if      (c == '.')  { /* a deliberate pause */ }
 			else if (c == '\n') k.enter = true;
 			else if (c == '_')  k.space = true;
 			else                k.chars.push_back(c);
+			out.push_back(k);
 		}
-		return k;
+		return out;
 	}
 	int c;
-	while ((c = GetCharPressed()) != 0)
-		if (c >= 32 && c < 127) k.chars.push_back(static_cast<char>(c));
-	k.enter     = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
-	k.backspace = IsKeyPressed(KEY_BACKSPACE);
-	k.up        = IsKeyPressed(KEY_UP);
-	k.down      = IsKeyPressed(KEY_DOWN);
-	k.left      = IsKeyPressed(KEY_LEFT);
-	k.right     = IsKeyPressed(KEY_RIGHT);
-	k.space     = IsKeyPressed(KEY_SPACE);
-	k.escape    = IsKeyPressed(KEY_ESCAPE);
-	return k;
+	while ((c = GetKeyPressed()) != 0) {
+		Keys k;
+		if      (c == KEY_ENTER || c == KEY_KP_ENTER) k.enter = true;
+		else if (c == KEY_BACKSPACE) k.backspace = true;
+		else if (c == KEY_UP)        k.up = true;
+		else if (c == KEY_DOWN)      k.down = true;
+		else if (c == KEY_LEFT)      k.left = true;
+		else if (c == KEY_RIGHT)     k.right = true;
+		else if (c == KEY_SPACE)     k.space = true;
+		else if (c == KEY_ESCAPE)    k.escape = true;
+		else continue;
+		out.push_back(k);
+	}
+	while ((c = GetCharPressed()) != 0) {
+		if (c < 32 || c >= 127) continue;
+		Keys k;
+		k.chars.push_back(static_cast<char>(c));
+		out.push_back(k);
+	}
+
+	std::string clicked;
+	while (!(clicked = platformPopClick()).empty()) out.push_back(keysFor(clicked));
+#if !defined(PLATFORM_WEB)
+	if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+		const int mx = static_cast<int>(GetMousePosition().x) / CELLW;
+		const int my = static_cast<int>(GetMousePosition().y) / CELLH;
+		for (size_t i = ui.targets.size(); i-- > 0;) {
+			const Target &t = ui.targets[i];
+			if (mx >= t.x && mx < t.x + t.w && my >= t.y && my < t.y + t.h) {
+				out.push_back(keysFor(t.key));
+				break;
+			}
+		}
+	}
+#else
+	(void)ui;
+#endif
+	return out;
 }
 
 static void handleInput(Ui &ui, const Keys &k, bool &quit) {
@@ -972,9 +1061,9 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 			for (size_t i = 0; i < k.chars.size(); ++i) {
 				const char c = static_cast<char>(::tolower(k.chars[i]));
 				if (c == 'r') { ui.seed++; ui.startRun(); ui.bootTime_ = 99.0f; return; }
-				if (c == 'q') { quit = true; return; }
+				if (c == 'q' && CAN_QUIT) { quit = true; return; }
 			}
-			if (k.escape) quit = true;
+			if (k.escape && CAN_QUIT) quit = true;
 			break;
 	}
 }
@@ -998,6 +1087,14 @@ struct AppRuntime {
 
 static AppRuntime *gApp = nullptr;
 
+// What the page (and the browser tests) may know about the game.
+static void publish(Ui &ui) {
+	static const char *kPhase[] = {"login", "boot", "milestone", "select",
+	                               "encounter", "upgrade", "summary", "blackhole"};
+	platformPublish(kPhase[ui.game.phase()], ui.seed, ui.rec.runs, ui.game.day(),
+	                ui.targets, COLS, ROWS);
+}
+
 static void frameStep() {
 	AppRuntime &A = *gApp;
 	Ui &ui = A.ui;
@@ -1009,8 +1106,8 @@ static void frameStep() {
 	if (ui.shake_ > 0.0f) ui.shake_ = std::max(0.0f, ui.shake_ - dt * 26.0f);
 
 	if (!A.scripted || (A.frame % 2 == 0)) {
-		Keys k = gatherKeys(A.script, A.scriptPos, A.scripted);
-		handleInput(ui, k, A.quit);
+		const std::vector<Keys> keys = gatherKeys(ui, A.script, A.scriptPos, A.scripted);
+		for (size_t i = 0; i < keys.size(); ++i) handleInput(ui, keys[i], A.quit);
 	}
 
 	if (ui.game.runOver() && !A.savedThisRun) {
@@ -1026,6 +1123,7 @@ static void frameStep() {
 	}
 
 	compose(ui);
+	publish(ui);
 	BeginDrawing();
 	blit(ui, A.font, sx, sy);
 	EndDrawing();
@@ -1084,7 +1182,11 @@ int runApp(int argc, char **argv) {
 	SetConfigFlags(FLAG_WINDOW_HIGHDPI);
 #endif
 	InitWindow(COLS * CELLW, ROWS * CELLH, "codam :: milestone 1");
+#if !defined(PLATFORM_WEB)
+	// Not on the web: there it makes raylib sleep mid-frame, and presses that
+	// arrive during the sleep are thrown away.  The browser paces the loop.
 	SetTargetFPS(60);
+#endif
 	SetExitKey(0);
 
 	// ASCII plus the box-drawing and geometric shapes the UI is built from.

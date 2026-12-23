@@ -1,18 +1,21 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Codam Milestone 1</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<link rel="icon" href="data:,">
 <style>
   :root{
     --void:#04070a; --case:#0d1210; --case-hi:#18211d;
     --phosphor:#5cc868; --phosphor-hi:#beffc4; --ghost:#2e5636;
     --amber:#ffb030;
-    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   }
   *{box-sizing:border-box}
   body{
     margin:0; background:var(--void); color:var(--phosphor);
     font-family:var(--mono); font-size:14px; line-height:1.6;
     display:flex; flex-direction:column; align-items:center;
-    gap:28px; padding:32px 20px 64px;
+    gap:16px; padding:12px 8px 40px;
     background-image:radial-gradient(ellipse 80% 60% at 50% 0%,#0a1410 0%,var(--void) 70%);
   }
   header{text-align:center; display:flex; flex-direction:column; gap:8px; max-width:60ch}
@@ -25,7 +28,7 @@
 
   /* the monitor */
   .case{
-    width:100%; max-width:1320px; background:var(--case);
+    width:100%; max-width:min(1320px, calc((100vh - 150px) * 1248 / 792 + 34px)); background:var(--case);
     border:1px solid var(--case-hi); border-radius:14px;
     padding:16px 16px 0; box-shadow:0 40px 90px -30px #000, 0 0 0 1px #000 inset;
     display:flex; flex-direction:column;
@@ -56,6 +59,9 @@
   }
   .start small{text-transform:none; letter-spacing:0; color:var(--ghost); font-size:12px}
   .start[hidden]{display:none}
+  /* invisible buttons over what the game draws as clickable */
+  .hot{position:absolute; z-index:1; padding:0; margin:0; border:0; background:transparent; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:rgba(190,255,196,.12)}
+  .hot:hover{background:rgba(190,255,196,.06)}
 
   /* controls */
   .legend{display:flex; flex-wrap:wrap; gap:10px 22px; justify-content:center; max-width:1000px; color:var(--ghost); font-size:12.5px}
@@ -98,9 +104,11 @@
   <div class="chin">
     <span class="led" aria-hidden="true"></span>
     <span>codam&nbsp;crt&nbsp;/&nbsp;milestone&nbsp;1</span>
-    <span class="right">11 days</span>
+    <span class="right">fan project</span>
   </div>
 </div>
+
+<p class="note">A fan project, not affiliated with Codam. Do not type a real password.</p>
 
 <div class="legend">
   <span><kbd>type</kbd> your intra login, then <kbd>Enter</kbd></span>
@@ -144,6 +152,37 @@
   });
   canvasEl.addEventListener('mousedown', function () { canvasEl.focus(); });
 
+  // The game publishes its state and clickable regions (in grid cells); the
+  // regions become real buttons, so mouse, touch and screen readers get them.
+  var hotEls = [], hotSig = '';
+  window.codamPublish = function (st) {
+    var screen = canvasEl.parentNode;
+    var sig = JSON.stringify(st.targets) + st.cols + 'x' + st.rows;
+    if (sig !== hotSig) {
+      hotSig = sig;
+      hotEls.forEach(function (b) { b.remove(); });
+      hotEls = st.targets.map(function (t) {
+        var b = document.createElement('button');
+        b.className = 'hot'; b.tabIndex = -1;
+        b.dataset.key = t[0]; b.setAttribute('aria-label', t[0]);
+        b.style.left = 100 * t[1] / st.cols + '%'; b.style.top = 100 * t[2] / st.rows + '%';
+        b.style.width = 100 * t[3] / st.cols + '%'; b.style.height = 100 * t[4] / st.rows + '%';
+        b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        b.addEventListener('click', function () {
+          Module._codam_click(t[0] === 'Enter' ? 10 : t[0].charCodeAt(0));
+        });
+        screen.appendChild(b);
+        return b;
+      });
+    }
+    var box = canvasEl.getBoundingClientRect();
+    st.targets = st.targets.map(function (t) {
+      return { name: t[0], x: box.left + box.width * t[1] / st.cols, y: box.top + box.height * t[2] / st.rows,
+               w: box.width * t[3] / st.cols, h: box.height * t[4] / st.rows };
+    });
+    window.codamState = st;
+  };
+
   // Keep the page still while the game owns the keyboard.
   window.addEventListener('keydown', function (e) {
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) >= 0) {
@@ -152,7 +191,7 @@
   }, { passive: false });
 
   // Touch controls: hold each key long enough for a frame to see it.
-  var PAD = [['1','1'],['2','2'],['V','v'],['G','g'],['S','s'],['E','e'],
+  var PAD = [['1','1'],['2','2'],['3','3'],['V','v'],['G','g'],['S','s'],['E','e'],
              ['Enter','Enter'],['Space',' '],['R','r']];
   var pad = document.getElementById('pad');
   PAD.forEach(function (p) {

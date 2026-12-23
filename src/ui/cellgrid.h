@@ -16,12 +16,14 @@
 namespace codam {
 
 enum CellStyle {
-	CS_GHOST  = 0, // the bezel: present, barely
+	CS_GHOST  = 0, // frames and struck-out things
 	CS_DIM    = 1, // supporting detail
 	CS_NORMAL = 2, // body text
 	CS_BRIGHT = 3, // what the eye should land on first
-	CS_ACCENT = 4, // danger only: deadline, -42, BLACKHOLED
-	CS_INVERT = 5, // selected button
+	CS_ACCENT = 4, // warning: deadline, spreading bugs
+	CS_INVERT = 5, // selected, drawn on a filled cell
+	CS_ERROR  = 6, // -42, BLACKHOLED; always with a word
+	CS_BAR    = 7, // title bars and taskbar, on a filled cell
 	CS_COUNT
 };
 
