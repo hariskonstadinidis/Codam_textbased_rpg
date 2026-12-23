@@ -4,3 +4,5 @@ saves/
 *.png
 *.o
 build/
+.claude/worktrees/
+codam-play
