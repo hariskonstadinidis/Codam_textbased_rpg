@@ -179,10 +179,19 @@ inline void drawMail(Ui &ui, bool briefing) {
 	const Rect win = window(ui, windowRect(ui), "mail", "1 message");
 	// The button owns the bottom rows; a short screen gets less air, not overlap.
 	const Rect r{win.x, win.y, win.w, win.h - 3};
-	const bool tight = r.h < 30;
+	const bool tight = r.h < 30 && ui.narrow();
 	const int gap = tight ? 0 : 1;
-	int y = r.y + gap;
-	if (!tight) y = para(gr, r, y, "From: pace system", CS_DIM);
+	int y = r.y;
+	if (!ui.narrow()) { // an inbox above the message, so the window is used
+		y = para(gr, r, y, "INBOX", CS_DIM);
+		gr.fill(r.x, y, r.w, 1, ' ', CS_BAR);
+		gr.text(r.x + 1, y, "\xE2\x96\xB6 pace system    Milestone 1", CS_BAR);
+		gr.text(r.x + r.w - 7, y++, "today", CS_BAR);
+		y = para(gr, r, y, "  norminette     Your header is 82 columns wide", CS_DIM);
+		y = para(gr, r, y, "  bocal          Please stop unplugging the mice", CS_DIM);
+		gr.hline(r.x, y++, r.w, GL_H, CS_GHOST);
+	}
+	if (!tight && ui.narrow()) y = para(gr, r, y, "From: pace system", CS_DIM);
 	y = para(gr, r, y, "Subject: Milestone 1", CS_BRIGHT);
 	gr.hline(r.x, y, textWidth(r.w), GL_H, CS_GHOST);
 	y += 1 + gap;
@@ -197,6 +206,14 @@ inline void drawMail(Ui &ui, bool briefing) {
 	y = para(gr, r, y + gap, std::string("Your Piscine skill: ") + categoryTag(sk) + " " +
 	         categoryGlyph(sk) + " " + categoryName(sk) + " at Lv2. " + toolCommand(sk) +
 	         " kills one of those in a single day.", CS_BRIGHT);
+	if (!ui.narrow()) {
+		y = para(gr, r, y + 1, "Your projects:", CS_DIM);
+		const std::vector<int> &rem = ui.game.projectsRemaining();
+		for (size_t i = 0; i < rem.size() && y < r.y + r.h; ++i, ++y) {
+			gr.text(r.x + 2, y, projectDef(rem[i]).name, CS_NORMAL);
+			gr.textClipped(r.x + 20, y, r.w - 20, mostly(projectDef(rem[i])), CS_DIM);
+		}
+	}
 	if (ui.rec.runs > 0) {
 		y = para(gr, r, y + gap, fmt("Runs: %d.  Cleared: %d.  Blackholed: %d.",
 		                             ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
@@ -252,12 +269,13 @@ inline void drawIntra(Ui &ui) {
 			}
 			++row;
 		} else {
-			int x = gr.text(in.x, row, "usually: ", CS_DIM);
+			const int need = CAT_COUNT * (m.size + 7);
+			int x = in.w >= need + 9 ? gr.text(in.x, row, "usually: ", CS_DIM) : in.x;
 			for (int c = 0; c < CAT_COUNT; ++c) {
 				const bool heavy = m.count[c] * 2 >= m.size;
 				x = gr.text(x, row, categoryTag(c), heavy ? CS_BRIGHT : CS_DIM) + 1;
 				gr.bar(x, row, m.size, m.count[c], heavy ? CS_BRIGHT : CS_DIM, CS_GHOST);
-				x += m.size + 2;
+				x += m.size + 1;
 			}
 			++row;
 		}
@@ -388,8 +406,13 @@ inline void drawTool(Ui &ui, const Rect &r, int t) {
 	                            ui.game.progressFor(t));
 	const CellStyle es = dead ? CS_GHOST : ui.game.stats().level[t] >= 2 ? CS_BRIGHT : CS_DIM;
 	if (r.h >= 4) {
-		gr.textClipped(r.x + 1, r.y + 1, iw, toolLabel(t), dead ? CS_GHOST : CS_NORMAL);
-		gr.textClipped(r.x + 1, r.y + 2, iw, tag + "  " + eff, es);
+		std::vector<std::string> label;
+		CellGrid::wrap(toolLabel(t), iw, label);
+		for (int i = 0; i < static_cast<int>(label.size()) && i < r.h - 3; ++i)
+			gr.textClipped(r.x + 1, r.y + 1 + i, iw, label[i], dead ? CS_GHOST : CS_NORMAL);
+		const std::string brief = pd.toolDisabled[t] ? "no code" : outOfDays ? "no days"
+			: fmt("Lv%d\xE2\x86\x92%d", ui.game.stats().level[t], ui.game.progressFor(t));
+		gr.textClipped(r.x + 1, r.y + r.h - 2, iw, tag + " " + brief, es);
 	} else {
 		// Half a phone wide: the box title already names the command.
 		const std::string brief = pd.toolDisabled[t] ? "no code" : outOfDays ? "no days"
@@ -408,11 +431,11 @@ inline void drawEvaluate(Ui &ui, const Rect &r) {
 	       r.w >= 16 ? "[E] evaluate" : "E evaluate",
 	       clear ? CS_BRIGHT : CS_NORMAL);
 	const int iw = r.w - 2;
-	const char *note = clear ? (iw >= 18 ? "all fixed: pass" : "all fixed") : iw >= 18 ? "a day, if it fails"
+	const char *note = clear ? (iw >= 15 ? "all fixed: pass" : "all fixed") : iw >= 18 ? "a day, if it fails"
 	                                                          : "fail: -1 day";
 	if (r.h >= 4) {
-		gr.textClipped(r.x + 1, r.y + 1, iw, "Book evaluation", clear ? CS_BRIGHT : CS_NORMAL);
-		gr.textClipped(r.x + 1, r.y + 2, iw, note, CS_DIM);
+		gr.textClipped(r.x + 1, r.y + 1, iw, "Book it", clear ? CS_BRIGHT : CS_NORMAL);
+		gr.textClipped(r.x + 1, r.y + r.h - 2, iw, note, CS_DIM);
 	} else {
 		gr.textClipped(r.x + 1, r.y + 1, iw, note, clear ? CS_BRIGHT : CS_DIM);
 	}
@@ -449,25 +472,25 @@ inline void drawTerminal(Ui &ui) {
 	const int pw = r.w / n;
 	int ph = 0;
 	for (int i = 0; i < n; ++i) ph = std::max(ph, bugPanelHeight(ui, i, pw));
-	ph = std::max(ph, 8);
+	ph = std::max(ph, 7);
 	for (int i = 0; i < n; ++i)
 		drawBugPanel(ui, Rect{r.x + i * pw, y, i == n - 1 ? r.w - i * pw : pw, ph}, i);
 	y += ph;
 
-	const int by = r.y + r.h - 4;
+	const int by = r.y + r.h - 5;
 	drawConsole(ui, Rect{r.x, y, r.w, by - 1 - y});
 	int x = r.x;
 	for (int c = 0; c < CAT_COUNT; ++c) {
 		const int lv = ui.game.stats().level[c];
 		const CellStyle st = lv >= 2 ? CS_BRIGHT : CS_DIM;
 		x = gr.text(x, by - 1, std::string(categoryGlyph(c)) + " " + categoryName(c) +
-		                       fmt(" Lv%d", lv), st) + 3;
+		                       fmt(" Lv%d", lv), st) + 2;
 	}
 	const std::string aim = fmt("aiming at BUG %d", ui.targetBug + 1);
 	gr.text(r.x + r.w - CellGrid::visualWidth(aim), by - 1, aim, CS_BRIGHT);
 	const int bw = r.w / 4;
-	for (int t = 0; t < TOOL_COUNT; ++t) drawTool(ui, Rect{r.x + t * bw, by, bw, 4}, t);
-	drawEvaluate(ui, Rect{r.x + 3 * bw, by, r.w - 3 * bw, 4});
+	for (int t = 0; t < TOOL_COUNT; ++t) drawTool(ui, Rect{r.x + t * bw, by, bw, 5}, t);
+	drawEvaluate(ui, Rect{r.x + 3 * bw, by, r.w - 3 * bw, 5});
 }
 
 // --- evaluation and skills ---------------------------------------------------

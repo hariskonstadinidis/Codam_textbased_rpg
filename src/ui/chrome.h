@@ -23,8 +23,9 @@ static const AppInfo kApps[] = {
 };
 static const int APP_TOTAL = 8;
 
-static const int ICONW = 12; // the icon column on a wide screen
-static const int BARH  = 3;  // taskbar height
+static const int ICONW = 11; // the icon column on a wide screen
+// Taller under a thumb than under a mouse.
+inline int barHeight(const Ui &ui) { return ui.narrow() ? 3 : 2; }
 
 // The program the run itself is in: it is what shows when nothing is opened.
 inline App phaseApp(Phase p) {
@@ -45,7 +46,7 @@ inline bool hasDesktop(Phase p) {
 // Where a program window may draw.
 inline Rect windowRect(const Ui &ui) {
 	const int x = ui.narrow() ? 0 : ICONW;
-	return Rect{x, 0, ui.grid.cols() - x, ui.grid.rows() - BARH};
+	return Rect{x, 0, ui.grid.cols() - x, ui.grid.rows() - barHeight(ui)};
 }
 
 // A window with a filled title bar.  Returns the area inside it.
@@ -71,17 +72,17 @@ inline Rect window(Ui &ui, const Rect &r, const std::string &title,
 inline void drawIcons(Ui &ui) {
 	CellGrid &gr = ui.grid;
 	const App front = ui.app != APP_NONE ? ui.app : phaseApp(ui.game.phase());
-	const int step = std::min(4, (gr.rows() - BARH) / APP_TOTAL);
+	const int step = std::min(4, (gr.rows() - barHeight(ui)) / APP_TOTAL);
 	for (int i = 0; i < APP_TOTAL; ++i) {
 		const AppInfo &a = kApps[i];
 		const int y = i * step;
 		const bool on = a.app == front;
 		const CellStyle st = on ? CS_INVERT : CS_NORMAL;
 		if (on) gr.fill(0, y, ICONW - 1, std::min(step, 3), ' ', CS_INVERT);
-		gr.put(5, y, a.icon, on ? CS_INVERT : CS_BRIGHT);
+		gr.put(4, y, a.icon, on ? CS_INVERT : CS_BRIGHT);
 		const int len = CellGrid::visualWidth(a.name);
 		gr.text((ICONW - 1 - len) / 2, y + 1, a.name, st);
-		if (step >= 3) gr.text(4, y + 2, std::string("(") + a.key + ")", on ? CS_INVERT : CS_DIM);
+		if (step >= 3) gr.text(3, y + 2, std::string("(") + a.key + ")", on ? CS_INVERT : CS_DIM);
 		ui.hit(0, y, ICONW - 1, std::min(step, 3), a.key);
 	}
 }
@@ -89,8 +90,8 @@ inline void drawIcons(Ui &ui) {
 // Taskbar: what is running, the programs that must stay reachable, and mute.
 inline void drawTaskbar(Ui &ui) {
 	CellGrid &gr = ui.grid;
-	const int y = gr.rows() - BARH, cols = gr.cols();
-	gr.fill(0, y, cols, BARH, ' ', CS_BAR);
+	const int bh = barHeight(ui), y = gr.rows() - bh, cols = gr.cols();
+	gr.fill(0, y, cols, bh, ' ', CS_BAR);
 	const std::string mute = ui.set.muted ? "sound off" : "sound on";
 	if (ui.narrow()) {
 		static const struct { const char *key; const char *name; App app; } kBar[] = {
@@ -100,24 +101,24 @@ inline void drawTaskbar(Ui &ui) {
 		const int w = cols / 5;
 		for (int i = 0; i < 4; ++i) {
 			const bool on = ui.app == kBar[i].app;
-			if (on) gr.fill(i * w, y, w, BARH, ' ', CS_INVERT);
+			if (on) gr.fill(i * w, y, w, bh, ' ', CS_INVERT);
 			const int len = CellGrid::visualWidth(kBar[i].name);
 			gr.text(i * w + (w - len) / 2, y + 1, kBar[i].name, on ? CS_INVERT : CS_BAR);
-			ui.hit(i * w, y, w, BARH, kBar[i].key);
+			ui.hit(i * w, y, w, bh, kBar[i].key);
 		}
 		const char *m = ui.set.muted ? "mute" : "snd";
 		gr.text(4 * w + (cols - 4 * w - CellGrid::visualWidth(m)) / 2, y + 1, m, CS_BAR);
-		ui.hit(4 * w, y, cols - 4 * w, BARH, "n");
+		ui.hit(4 * w, y, cols - 4 * w, bh, "n");
 		return;
 	}
-	gr.text(1, y + 1, ui.loginBuf + "@codam", CS_BAR);
-	gr.textClipped(ICONW + 16, y + 1, cols - ICONW - 34,
+	gr.textClipped(1, y, ICONW + 2, ui.loginBuf + "@codam", CS_BAR);
+	gr.textClipped(ICONW + 5, y, cols - ICONW - 22,
 	               ui.app != APP_NONE ? "[esc] close window"
-	                                  : "[h] help  [o] settings  [m] reduce motion",
+	                                  : "[h] help  [o] settings  [m] motion",
 	               CS_BAR);
 	const std::string label = "[n] " + mute;
-	gr.text(cols - 2 - CellGrid::visualWidth(label), y + 1, label, CS_BAR);
-	ui.hit(cols - 16, y, 16, BARH, "n");
+	gr.text(cols - 1 - CellGrid::visualWidth(label), y, label, CS_BAR);
+	ui.hit(cols - 16, y, 16, bh, "n");
 }
 
 } // namespace codam

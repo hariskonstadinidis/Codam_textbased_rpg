@@ -47,12 +47,17 @@ static bool platformReducedMotion() {
 	}) != 0;
 }
 
-// The room the page leaves for the screen, in CSS pixels, and the pixel ratio.
+// The room the machine on the page leaves for the screen, in CSS pixels, and
+// the pixel ratio.
 static bool platformViewport(int &w, int &h, float &dpr) {
-	w = EM_ASM_INT({ return document.getElementById('glass').clientWidth; });
-	h = EM_ASM_INT({ return document.getElementById('glass').clientHeight; });
+	w = EM_ASM_INT({ return window.codamRoom()[0]; });
+	h = EM_ASM_INT({ return window.codamRoom()[1]; });
 	dpr = EM_ASM_INT({ return Math.round((window.devicePixelRatio || 1) * 100); }) / 100.0f;
 	return w > 0 && h > 0;
+}
+
+static bool platformDesktop() {
+	return EM_ASM_INT({ return window.codamRoom()[2]; }) != 0;
 }
 
 // Shows the canvas at one device pixel per canvas pixel.
@@ -90,6 +95,7 @@ static std::string platformPopClick() { return std::string(); }
 static bool platformReducedMotion() { return false; }
 static bool platformViewport(int &, int &, float &) { return false; }
 static void platformCanvasSize(float, float) {}
+static bool platformDesktop() { return true; }
 static void platformPublish(const char *, uint64_t, int, int,
                             const std::vector<Target> &, int, int) {}
 #endif

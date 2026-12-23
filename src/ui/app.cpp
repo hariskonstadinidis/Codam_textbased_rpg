@@ -24,18 +24,21 @@ namespace codam {
 static int CELLW = 11, CELLH = 22;
 static int FONTSIZE = 18;
 
-// --- palette ------------------------------------------------------------------
-static const Color kBackground = {   6,  18,  31, 255 }; // #06121F
-static const Color kBarFill    = {  31,  63, 102, 255 }; // #1F3F66
+// --- phosphor -----------------------------------------------------------------
+// Green only; amber is kept for danger.  Every colour that carries text is at
+// least 4.5:1 against the background.
+static const Color kBackground = {   5,  11,   6, 255 }; // #050B06
+static const Color kBarFill    = {  18,  48,  24, 255 };
+static const Color kFrame      = {  42,  96,  50, 255 }; // lines, never text
 static const Color kPalette[CS_COUNT] = {
-	{  78, 112, 136, 255 }, // ghost   -- frames and struck-out things
-	{ 127, 169, 191, 255 }, // dim     #7FA9BF
-	{ 214, 244, 255, 255 }, // normal  #D6F4FF
-	{  95, 212, 240, 255 }, // bright  #5FD4F0
-	{ 255, 200,  87, 255 }, // accent  #FFC857 warning
-	{   6,  18,  31, 255 }, // invert  on a bright cell
-	{ 255, 138, 128, 255 }, // error   #FF8A80
-	{ 214, 244, 255, 255 }, // bar     on kBarFill
+	{  62, 140,  72, 255 }, // ghost   -- struck-out and finished things
+	{  72, 157,  82, 255 }, // dim
+	{  92, 200, 104, 255 }, // normal  #5CC868
+	{ 190, 255, 196, 255 }, // bright  #BEFFC4
+	{ 255, 176,  48, 255 }, // accent  #FFB030 danger
+	{   5,  11,   6, 255 }, // invert  on a lit cell
+	{ 255, 176,  48, 255 }, // error   amber too, always with a word
+	{ 190, 255, 196, 255 }, // bar     on kBarFill
 };
 
 static void blit(Ui &ui, const Font &font, float shakeX, float shakeY) {
@@ -49,11 +52,12 @@ static void blit(Ui &ui, const Font &font, float shakeX, float shakeY) {
 			const Vector2 pos = { static_cast<float>(px + x * CELLW),
 			                      static_cast<float>(py + y * CELLH) };
 			if (c.style == CS_INVERT)
-				DrawRectangle(px + x * CELLW, py + y * CELLH, CELLW, CELLH, kPalette[CS_BRIGHT]);
+				DrawRectangle(px + x * CELLW, py + y * CELLH, CELLW, CELLH, kPalette[CS_NORMAL]);
 			else if (c.style == CS_BAR)
 				DrawRectangle(px + x * CELLW, py + y * CELLH, CELLW, CELLH, kBarFill);
 			if (c.glyph == ' ' || c.glyph == 0) continue;
-			const Color col = kPalette[c.style];
+			const bool rule = c.glyph >= 0x2500 && c.glyph < 0x2580;
+			const Color col = (rule && c.style == CS_GHOST) ? kFrame : kPalette[c.style];
 			// Phosphor bloom, but only where the eye is meant to go -- cheap,
 			// and it keeps body text crisp.
 			if (ui.set.glow && (c.style == CS_BRIGHT || c.style == CS_ACCENT ||
@@ -410,12 +414,13 @@ static void fitScreen(AppRuntime &A) {
 	A.viewDpr = dpr;
 
 	int cols = w / 11, rows = h / 22;
-	if (w < 900) {
-		cols = std::max(32, std::min(cols, 59));
+	if (!platformDesktop()) {
+		cols = std::max(31, std::min(cols, 59));
 		rows = std::max(28, std::min(rows, 40));
 	} else {
-		cols = std::max(100, std::min(cols, 108));
-		rows = std::max(30, std::min(rows, 34));
+		// A glass of roughly 4:3, so never much wider than 1.4 times its height.
+		rows = std::max(28, std::min(rows, 34));
+		cols = std::max(80, std::min(cols, rows * 14 / 5));
 	}
 	const float scale = std::min(1.0f, std::min(w / (cols * 11.0f), h / (rows * 22.0f)));
 	CELLW = std::max(1, static_cast<int>(11 * scale * dpr));
