@@ -7,11 +7,16 @@
 // ============================================================================
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "../src/core/engine.h"
@@ -220,15 +225,34 @@ static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient =
 			setup.q[b][bugDef(ee.bugs[b].def).category] = 1.0;
 		}
 	}
-	EncounterSolver solver(setup);
 	StateVec r, e, m;
 	initialState(g, setup, r, e, m);
+
+	// The answer depends only on the setup and the state, and the same boards
+	// come up thousands of times, so remember it (per thread).
+	std::string key;
+	auto put = [&key](const void *p, size_t n) { key.append(static_cast<const char *>(p), n); };
+	put(&setup.bugCount, sizeof(setup.bugCount));
+	for (int b = 0; b < setup.bugCount; ++b) {
+		put(setup.q[b], sizeof(setup.q[b]));
+		const int v[6] = {setup.need[b], setup.escalationRate[b], setup.escalated[b], r[b], e[b], m[b]};
+		put(v, sizeof(v));
+	}
+	put(setup.gain, sizeof(setup.gain));
+	put(&setup.cap, sizeof(setup.cap));
+	put(&setup.telegraphs, sizeof(setup.telegraphs));
+	static thread_local std::unordered_map<std::string, Action> seen;
+	const auto hit = seen.find(key);
+	if (hit != seen.end()) return hit->second;
+
+	EncounterSolver solver(setup);
 	std::vector<ActionValue> av;
 	solver.actions(r, e, m, av);
 	Action a; a.kind = ACT_COMMAND; a.bug = 0; a.tool = 0;
 	double best = 1e18;
 	for (size_t i = 0; i < av.size(); ++i)
 		if (av[i].days < best) { best = av[i].days; a.bug = av[i].bug; a.tool = av[i].tool; }
+	seen[key] = a;
 	return a;
 }
 
@@ -540,6 +564,94 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 	}
 }
 
+// ---------------------------------------------------------------------------
+//  Parallel runs.  The work is cut into fixed-size chunks that are merged in
+//  chunk order, so the result (floating point included) does not depend on how
+//  many threads did it: --jobs N prints exactly what --jobs 1 prints.
+// ---------------------------------------------------------------------------
+
+static const int kChunk = 250;
+
+static void merge(Stats &a, const Stats &b) {
+	a.runs += b.runs; a.wins += b.wins; a.blackholes += b.blackholes; a.cheats += b.cheats;
+	a.totalDays += b.totalDays;
+	a.floorDays = std::min(a.floorDays, b.floorDays);
+	a.ceilDays  = std::max(a.ceilDays, b.ceilDays);
+	for (std::map<int, int>::const_iterator it = b.dayHist.begin(); it != b.dayHist.end(); ++it)
+		a.dayHist[it->first] += it->second;
+	for (int t = 0; t < TOOL_COUNT; ++t) a.toolUse[t] += b.toolUse[t];
+	a.turns += b.turns; a.obvious += b.obvious; a.tie += b.tie; a.close += b.close;
+	a.marginSum += b.marginSum;
+	a.repeatTurns += b.repeatTurns; a.consecutive += b.consecutive;
+	a.encounters += b.encounters; a.distinctToolSum += b.distinctToolSum;
+	a.grade125 += b.grade125; a.gradePass += b.gradePass;
+	a.perfectSum += b.perfectSum; a.overPerfect += b.overPerfect;
+	for (int k = 0; k < 3; ++k) { a.turnsByEsc[k] += b.turnsByEsc[k]; a.tieByEsc[k] += b.tieByEsc[k]; }
+	a.tieAllRevealed += b.tieAllRevealed; a.tieSomeUncertain += b.tieSomeUncertain;
+	for (int k = 0; k < 2; ++k) {
+		a.turnsEsc2ByRate[k] += b.turnsEsc2ByRate[k];
+		a.tieEsc2ByRate[k]   += b.tieEsc2ByRate[k];
+	}
+	a.upgradeRuns += b.upgradeRuns; a.upgradeStacked += b.upgradeStacked;
+}
+
+static uint64_t seedFor(uint64_t offset, int i) {
+	return offset + static_cast<uint64_t>(i) * 7919ull + 11;
+}
+
+static Stats runMany(StratId s, const Config &cfg, int n, uint64_t offset, int jobs,
+                     bool measureTurns) {
+	const int chunks = (n + kChunk - 1) / kChunk;
+	std::vector<Stats> part(static_cast<size_t>(chunks > 0 ? chunks : 0));
+	std::atomic<int> next(0);
+	auto work = [&]() {
+		for (int c = next++; c < chunks; c = next++)
+			for (int i = c * kChunk; i < std::min(n, (c + 1) * kChunk); ++i)
+				runOne(s, seedFor(offset, i), cfg, part[static_cast<size_t>(c)], measureTurns);
+	};
+	std::vector<std::thread> pool;
+	for (int j = 1; j < jobs; ++j) pool.emplace_back(work);
+	work();
+	for (size_t j = 0; j < pool.size(); ++j) pool[j].join();
+	Stats total;
+	for (int c = 0; c < chunks; ++c) merge(total, part[static_cast<size_t>(c)]);
+	return total;
+}
+
+// ---------------------------------------------------------------------------
+//  --gate: the balance row of the M1 gate, and nothing else.
+// ---------------------------------------------------------------------------
+
+static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
+	struct Band { StratId s; double lo, hi; bool tools; };
+	static const Band kBands[] = {
+		{S_LAYEXPERT,  60.0,  75.0, true},
+		{S_CODEEXPERT, 90.0,  97.0, true},
+		{S_STUBBORN,    0.0,   1.0, false},
+		{S_ONENOTE,     0.0,   1.0, false},
+	};
+	bool ok = true;
+	std::printf("gate n=%d seed-offset=%llu\n", n, static_cast<unsigned long long>(offset));
+	for (size_t k = 0; k < sizeof(kBands) / sizeof(kBands[0]); ++k) {
+		const Band &b = kBands[k];
+		const Stats st = runMany(b.s, cfg, n, offset, jobs, false);
+		const double win = st.runs ? 100.0 * st.wins / st.runs : 0.0;
+		bool good = st.runs > 0 && win >= b.lo && win <= b.hi;
+		std::printf("  %-12s win %6.2f%% (band %g-%g)", kStratName[b.s], win, b.lo, b.hi);
+		if (b.tools) {
+			const long long tot = st.toolUse[0] + st.toolUse[1] + st.toolUse[2];
+			for (int t = 0; t < TOOL_COUNT; ++t) {
+				const double pc = tot ? 100.0 * st.toolUse[t] / tot : 0.0;
+				std::printf("  %s %.1f%%", toolCommand(t), pc);
+				if (pc < 20.0) good = false;
+			}
+		}
+		std::printf("  %s\n", good ? "ok" : "OUT OF BAND");
+		ok = ok && good;
+	}
+	return ok;
+}
+
 static void report(const char *name, const Stats &s, const Config &cfg) {
 	const double winRate = s.runs ? 100.0 * s.wins / s.runs : 0.0;
 	std::printf("  %-11s win %5.1f%%   ", name, winRate);
@@ -623,12 +735,12 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 //  Do the choices the game offers actually change anything?
 // ---------------------------------------------------------------------------
 
-static void reportDecisionWeight(const Config &cfg, int n) {
+static void reportDecisionWeight(const Config &cfg, int n, uint64_t offset) {
 	int orderMatters = 0, upgradeMatters = 0, both = 0;
 	int perfectHist[32] = {0};
 	for (int i = 0; i < n; ++i) {
 		Game g;
-		g.startRun("jdoe", static_cast<uint64_t>(i) * 7919ull + 11, cfg);
+		g.startRun("jdoe", seedFor(offset, i), cfg);
 		unsigned full = 0;
 		for (int p = 0; p < milestone1ProjectCount(); ++p) full |= (1u << p);
 
@@ -676,6 +788,9 @@ int main(int argc, char **argv) {
 	int n = 20000;
 	bool quiet = false;
 	long long dumpSeed = -1;
+	bool gate = false;
+	int jobs = 1;
+	uint64_t offset = 0;
 
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
@@ -690,7 +805,17 @@ int main(int argc, char **argv) {
 		else if (a == "--quiet")                    quiet = true;
 		else if (a == "--dump" && i + 1 < argc)     dumpSeed = std::atoll(argv[++i]);
 		else if (a == "--upgrades" && i + 1 < argc) cfg.upgradesOffered = std::atoi(argv[++i]);
+		else if (a == "--gate")                     gate = true;
+		else if (a == "--jobs" && i + 1 < argc)     jobs = std::max(1, std::atoi(argv[++i]));
+		else if (a == "--seed-offset" && i + 1 < argc)
+			offset = std::strtoull(argv[++i], nullptr, 10);
+		else {
+			std::fprintf(stderr, "codam-sim: unknown or incomplete option '%s'\n", a.c_str());
+			return 2;
+		}
 	}
+
+	if (gate) return runGate(cfg, n, offset, jobs) ? 0 : 1;
 
 	if (dumpSeed >= 0) {
 		// What a given seed actually deals, for authoring and for scripting
@@ -718,10 +843,7 @@ int main(int argc, char **argv) {
 		std::printf("deadline=%-3d telegraphs=%d cap=%d  ",
 		            cfg.milestoneDeadline, cfg.telegraphs ? 1 : 0, cfg.escalationCap);
 		for (int s = 0; s < S_COUNT; ++s) {
-			Stats st;
-			for (int i = 0; i < n; ++i)
-				runOne(static_cast<StratId>(s), static_cast<uint64_t>(i) * 7919ull + 11,
-				       cfg, st, false);
+			const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, false);
 			std::printf("%s %5.1f%%  ", kStratName[s], 100.0 * st.wins / st.runs);
 		}
 		std::printf("\n");
@@ -736,14 +858,11 @@ int main(int argc, char **argv) {
 	            cfg.telegraphs ? "on" : "off", cfg.escalationCap);
 
 	for (int s = 0; s < S_COUNT; ++s) {
-		Stats st;
-		for (int i = 0; i < n; ++i)
-			runOne(static_cast<StratId>(s), static_cast<uint64_t>(i) * 7919ull + 11,
-			       cfg, st, true);
+		const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, true);
 		report(kStratName[s], st, cfg);
 		std::printf("\n");
 	}
 
-	reportDecisionWeight(cfg, std::min(n, 4000));
+	reportDecisionWeight(cfg, std::min(n, 4000), offset);
 	return 0;
 }
