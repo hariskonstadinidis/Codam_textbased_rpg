@@ -20,7 +20,7 @@
   .glass{position:relative; background:radial-gradient(ellipse at 50% 45%,#07140a,#020603); border-radius:18px; padding:4px; line-height:0; box-shadow:0 0 0 1px #05090a}
   .screen{position:relative}
   /* The game draws light on black; this adds it to the glass behind. */
-  canvas{display:block; outline:none; mix-blend-mode:screen}
+  canvas{display:block; outline:none; mix-blend-mode:screen; touch-action:none}
   .off canvas{opacity:0}
   .plate{margin:0; text-align:center; font-size:9px; line-height:14px; height:14px; white-space:nowrap; overflow:hidden; color:#4a4335}
   .deck{display:none}
@@ -363,10 +363,37 @@
     return api;
   })();
 
+  // The game fills the screen from the moment it is switched on.  A browser
+  // only allows that during a press, and some places (an iPhone, an embedded
+  // preview) never do; then it simply stays in the page.
+  window.codamFull = (function () {
+    var root = document.documentElement;
+    var ask = root.requestFullscreen || root.webkitRequestFullscreen;
+    var leave = document.exitFullscreen || document.webkitExitFullscreen;
+    function on() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+    function can() { return !!(ask && (document.fullscreenEnabled || document.webkitFullscreenEnabled)); }
+    function set(want) {
+      if (!can() || want === on()) return;
+      try {
+        var p = want ? ask.call(root, { navigationUI: 'hide' }) : leave.call(document);
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) { /* refused: stay as we are */ }
+    }
+    // Esc closes windows in the game, so where the browser lets us, a tap of it
+    // goes to the game and only holding it leaves full screen.
+    document.addEventListener('fullscreenchange', function () {
+      var kb = navigator.keyboard;
+      if (!kb || !kb.lock) return;
+      if (on()) kb.lock(['Escape']).catch(function () {}); else kb.unlock();
+    });
+    return { on: on, can: can, set: set };
+  })();
+
   function powerOn() {
     var s = document.getElementById('start');
     if (s.hidden) return;
     s.hidden = true;
+    codamFull.set(true);
     document.body.classList.remove('off');
     canvasEl.focus();
   }
@@ -390,6 +417,14 @@
     else if (v.length < nameSent.length) codamKeys.typed('Backspace');
     for (; i < v.length; i++) Module._codam_click(v.charCodeAt(i));
     nameSent = v;
+  });
+
+  // Taps reach the game as clicks on its buttons.  raylib would also try to
+  // cancel each touch on the canvas, which Chrome refuses in full screen.
+  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      if (e.target === canvasEl) e.stopImmediatePropagation();
+    }, { capture: true, passive: true });
   });
 
   // Keep the page still while the game owns the keyboard.

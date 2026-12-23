@@ -41,6 +41,10 @@ You never type a command — commands are buttons, the terminal is for output.
 | `M` | reduce motion (shake, scanlines, typing) |
 | `R` `Q` | run it again / quit |
 
+The game runs full screen. On the web it starts when you power it on; `View` >
+`Full screen` turns it off and on (`F11` does too in the native build). An iPhone
+or an embedded preview may not allow it, and then the game stays in the page.
+
 Every command costs one day. So does a failed evaluation. A command that finds
 nothing is not a failure — it rules a category out, and the game says so in
 plain language underneath the real tool output.

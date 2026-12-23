@@ -417,6 +417,20 @@ add('browser', 'desktop-pointer', DESKTOP, async b => {
   check('browser', !bad.length, 'pointer and trackball follow the mouse', bad.join('; '));
 });
 
+add('browser', 'desktop-full', DESKTOP, async b => {
+  await b.load();                            // load() presses the power button
+  await sleep(300);
+  const full = () => b.ev('!!document.fullscreenElement');
+  const bad = [];
+  if (!await full()) bad.push('powering on does not go full screen');
+  await b.key('j'); await b.key('Enter'); await b.key('Enter'); await sleep(1800); await b.key('Enter');
+  for (const want of [false, true]) {
+    await b.key('w'); await b.key('4'); await sleep(500);
+    if (await full() !== want) bad.push(`View > Full screen does not turn it ${want ? 'on' : 'off'}`);
+  }
+  check('browser', !bad.length, 'game runs full screen', bad.join('; '));
+});
+
 add('browser', 'desktop-desk', DESKTOP, async b => {
   await b.load();
   const names = async () => (await b.hook()).targets.map(t => t.name);

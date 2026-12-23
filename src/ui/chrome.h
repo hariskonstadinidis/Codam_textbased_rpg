@@ -105,6 +105,7 @@ inline std::vector<MenuItem> menuItems(const Ui &ui, int menu) {
 		m.push_back(MenuItem{"Scanlines", onOff(ui.set.scanlines)});
 		m.push_back(MenuItem{"Glow", onOff(ui.set.glow)});
 		m.push_back(MenuItem{"Show desktop", ""});
+		if (platformCanFull()) m.push_back(MenuItem{"Full screen", onOff(platformFull())});
 	}
 	return m;
 }
@@ -124,6 +125,7 @@ inline void chooseMenu(Ui &ui, int menu, int item) {
 		case 30: ui.set.scanlines = !ui.set.scanlines; break;
 		case 31: ui.set.glow = !ui.set.glow; break;
 		case 32: ui.app = APP_DESK; break;
+		case 33: platformSetFull(!platformFull()); break;
 	}
 	ui.set.store();
 	ui.menu = 0;
@@ -149,7 +151,7 @@ inline void drawMenuBar(Ui &ui) {
 inline void drawOpenMenu(Ui &ui) {
 	if (!ui.menu) return;
 	const MenuInfo &m = kMenus[ui.menu - 1];
-	static const char *kNum[] = {"1", "2", "3"};
+	static const char *kNum[] = {"1", "2", "3", "4"};
 	const std::vector<MenuItem> items = menuItems(ui, ui.menu);
 	const int x = static_cast<int>(m.x) - 1, y = 2, h = 2 * static_cast<int>(items.size());
 	// While it is open only the menu, the bar and the icons take clicks.

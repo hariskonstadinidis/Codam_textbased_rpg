@@ -214,6 +214,17 @@ static void blitOver(const Ui &ui, const Faces &f, float ox, float oy) {
 	}
 }
 
+// Where the grid starts: in the middle of a full screen window.
+static Vector2 gridOrigin(const Ui &ui) {
+#if !defined(PLATFORM_WEB)
+	if (platformFull())
+		return Vector2{std::max(0.0f, std::floor((GetScreenWidth() - ui.grid.cols() * CELLW) / 2.0f)),
+		               std::max(0.0f, std::floor((GetScreenHeight() - ui.grid.rows() * CELLH) / 2.0f))};
+#endif
+	(void)ui;
+	return Vector2{0.0f, 0.0f};
+}
+
 static void blit(Ui &ui, const Faces &faces, float shakeX, float shakeY) {
 	const Font &font = faces.font, &bold = faces.bold;
 	ClearBackground(kBackground);
@@ -354,8 +365,9 @@ static std::vector<Keys> gatherKeys(Ui &ui, const std::string &script,
 	while (!(clicked = platformPopClick()).empty()) out.push_back(keysFor(clicked));
 #if !defined(PLATFORM_WEB)
 	if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-		const int mx = static_cast<int>(GetMousePosition().x) / CELLW;
-		const int my = static_cast<int>(GetMousePosition().y) / CELLH;
+		const Vector2 at = gridOrigin(ui);
+		const int mx = static_cast<int>(GetMousePosition().x - at.x) / CELLW;
+		const int my = static_cast<int>(GetMousePosition().y - at.y) / CELLH;
 		for (size_t i = ui.targets.size(); i-- > 0;) {
 			const Target &t = ui.targets[i];
 			if (mx >= t.x && mx < t.x + t.w && my >= t.y && my < t.y + t.h) {
@@ -693,6 +705,9 @@ static void fitScreen(AppRuntime &A) {
 		A.faces = loadFaces();
 	}
 	A.ui.grid = CellGrid(cols, rows);
+#if !defined(PLATFORM_WEB)
+	if (!platformFull())
+#endif
 	SetWindowSize(cols * CELLW, rows * CELLH);
 	platformCanvasSize(cols * CELLW / dpr, rows * CELLH / dpr);
 }
@@ -701,6 +716,9 @@ static void frameStep() {
 	AppRuntime &A = *gApp;
 	Ui &ui = A.ui;
 
+#if !defined(PLATFORM_WEB)
+	if (IsKeyPressed(KEY_F11)) platformSetFull(!platformFull());
+#endif
 	fitScreen(A);
 	const float dt = A.scripted ? (1.0f / 60.0f) : GetFrameTime();
 	ui.blink_ = std::fmod(ui.blink_ + dt, 1.0f);
@@ -731,7 +749,8 @@ static void frameStep() {
 	compose(ui);
 	publish(ui);
 	BeginDrawing();
-	blit(ui, A.faces, sx, sy);
+	const Vector2 at = gridOrigin(ui);
+	blit(ui, A.faces, at.x + sx, at.y + sy);
 	EndDrawing();
 
 	A.frame++;
@@ -777,6 +796,9 @@ int runApp(int argc, char **argv) {
 	SetTargetFPS(60);
 #endif
 	SetExitKey(0);
+#if !defined(PLATFORM_WEB)
+	if (!ui.scripted) platformSetFull(true); // a replay keeps its window
+#endif
 
 	app.faces = loadFaces();
 	if (!ui.scripted) app.speaker.open();

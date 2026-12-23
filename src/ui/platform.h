@@ -71,6 +71,10 @@ static void platformCanvasSize(float w, float h) {
 	}, static_cast<double>(w), static_cast<double>(h));
 }
 
+static bool platformCanFull() { return EM_ASM_INT({ return window.codamFull.can() ? 1 : 0; }) != 0; }
+static bool platformFull()    { return EM_ASM_INT({ return window.codamFull.on() ? 1 : 0; }) != 0; }
+static void platformSetFull(bool on) { EM_ASM({ window.codamFull.set(!!$0); }, on ? 1 : 0); }
+
 static void platformPublish(const char *phase, uint64_t seed, int runs, int day, int volume, int typing,
                             const std::vector<Target> &targets, int cols, int rows) {
 	char buf[200];
@@ -95,7 +99,28 @@ static void platformPublish(const char *phase, uint64_t seed, int runs, int day,
 static const bool CAN_QUIT = true;
 static std::string platformPopClick() { return std::string(); }
 static bool platformReducedMotion() { return false; }
-static bool platformViewport(int &, int &, float &) { return false; }
+static bool gSized = false; // has the window ever been full screen?
+static bool platformCanFull() { return true; }
+static bool platformFull()    { return IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE); }
+static void platformSetFull(bool on) {
+	if (on == platformFull()) return;
+	gSized = true;
+	ToggleBorderlessWindowed();
+}
+// Full screen: the largest 93 x 25 grid that fits, in the drawing's 12 x 20.4
+// proportions.  Otherwise the plain window.
+static bool platformViewport(int &w, int &h, float &dpr) {
+	if (!gSized) return false;
+	dpr = 1.0f;
+	w = 93 * 11;
+	h = 25 * 22;
+	if (platformFull()) {
+		const float k = std::min(GetScreenWidth() / 1116.0f, GetScreenHeight() / 510.0f);
+		w = 93 * std::max(1, static_cast<int>(12 * k));
+		h = 25 * std::max(2, static_cast<int>(20.4f * k));
+	}
+	return true;
+}
 static void platformCanvasSize(float, float) {}
 static bool platformDesktop() { return true; }
 static void platformPublish(const char *, uint64_t, int, int, int, int,

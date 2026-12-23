@@ -501,6 +501,32 @@ make Lv3 a real choice. The engine in the repo is unchanged.
 
 ---
 
+## Iteration 13 — mechanics tried in a scratch model (measured, nothing applied)
+
+Not from `codam-sim`: a separate scratch model of the same rules, 8 000–10 000
+runs a row. With no new rule it gives lay-expert 71.0 and coder-expert 95.4,
+against 70.2 and 95.6 for the engine under the same trait shuffle.
+
+**Problem found first.** Within a project, the visible need and spread labels
+almost always belong to one category. A lay-expert who learns them goes from
+68.6% to 99.5%. Shuffling need and spread between a project's bugs each run
+removes that (every row below has it), but 2 of 100 000 deals then need 13
+days, so a deal over the deadline has to be redrawn.
+
+"Close" is a turn whose best move beats the next by under 0.35 days.
+
+| rule | lay-expert | coder-expert | close turns, lay | verdict |
+| --- | --- | --- | --- | --- |
+| none, 12 days | 71.0 | 95.4 | 0.3% | baseline |
+| valgrind also says whether the other bug is Memory | 80.3 | 97.5 | 8.7% | **best** |
+| the same, 11 days | 65.5 | 91.3 | 8.9% | in band; deals over 11 days need a redraw |
+| spend a day to name both bugs | 75.8 | 95.4 | 0.3% | used on 2.7% of turns or fewer |
+| strace stops the other bug spreading that day | 74.0 | 96.8 | 1.5% | more ties, not fewer |
+| carry one unfixed bug into the next project, free | 79.4 | 98.9 | 0.3% | always carrying: 78.4 / 98.2, so no choice |
+| the same, the carried bug needs 1 more | 72.8 | 97.2 | 0.3% | worth it 3–4% of the time |
+
+---
+
 ## Current baseline — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool
