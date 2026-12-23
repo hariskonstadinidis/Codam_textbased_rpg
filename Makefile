@@ -11,14 +11,16 @@ RAYLIB   ?= -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
 CORE   := src/core/engine.cpp src/core/content.cpp src/core/save.cpp
 UI     := src/ui/app.cpp src/ui/cellgrid.cpp
 SIMSRC := sim/main.cpp
+# Every header: editing tunables.h must rebuild everything that includes it.
+HDRS   := $(wildcard src/*/*.h sim/*.h)
 
 all: codam codam-sim
 
-codam: $(CORE) $(UI)
-	$(CXX) $(CXXFLAGS) -o $@ $^ $(RAYLIB)
+codam: $(CORE) $(UI) $(HDRS)
+	$(CXX) $(CXXFLAGS) -o $@ $(filter %.cpp,$^) $(RAYLIB)
 
-codam-sim: $(CORE) $(SIMSRC)
-	$(CXX) $(CXXFLAGS) -o $@ $^
+codam-sim: $(CORE) $(SIMSRC) $(HDRS)
+	$(CXX) $(CXXFLAGS) -o $@ $(filter %.cpp,$^)
 
 sim: codam-sim
 
@@ -39,9 +41,9 @@ EMFLAGS := -sUSE_GLFW=3 -sASYNCIFY -sALLOW_MEMORY_GROWTH=1 \
 
 web: build/web/codam.html
 
-build/web/codam.js: $(CORE) $(UI)
+build/web/codam.js: $(CORE) $(UI) $(HDRS) assets/DejaVuSansMono.ttf Makefile
 	@mkdir -p build/web
-	emcc -std=c++17 -O2 -DPLATFORM_WEB $^ \
+	emcc -std=c++17 -O2 -DPLATFORM_WEB $(filter %.cpp,$^) \
 	  -I$(RAYLIB_WEB_SRC) -L$(RAYLIB_WEB_SRC) -lraylib $(EMFLAGS) \
 	  --embed-file assets/DejaVuSansMono.ttf@font.ttf -o $@
 
