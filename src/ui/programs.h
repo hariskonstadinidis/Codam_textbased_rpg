@@ -207,7 +207,7 @@ inline void drawMail(Ui &ui, bool briefing) {
 	         categoryGlyph(sk) + " " + categoryName(sk) + " at Lv2. " + toolCommand(sk) +
 	         " kills one of those in a single day.", CS_BRIGHT);
 	if (!ui.narrow()) {
-		y = para(gr, r, y + 1, "Your projects:", CS_DIM);
+		y = para(gr, r, y, "Your projects:", CS_DIM);
 		const std::vector<int> &rem = ui.game.projectsRemaining();
 		for (size_t i = 0; i < rem.size() && y < r.y + r.h; ++i, ++y) {
 			gr.text(r.x + 2, y, projectDef(rem[i]).name, CS_NORMAL);
