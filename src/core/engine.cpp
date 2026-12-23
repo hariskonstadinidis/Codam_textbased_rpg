@@ -51,6 +51,7 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	enc_    = EncounterState();
 	record_ = RunRecord();
 	log_.clear();
+	lastEvaluation_.clear();
 	lastActionStart_ = 0;
 	cheatShown_ = 0;
 	missVariant_ = 0;
@@ -320,6 +321,7 @@ bool Game::apply(const Action &a) {
 
 		case ACT_COMMAND:
 			if (phase_ != PHASE_ENCOUNTER) return false;
+			if (a.tool < 0 || a.tool >= TOOL_COUNT) return false;
 			if (a.bug < 0 || a.bug >= enc_.bugCount || enc_.bugs[a.bug].fixed) return false;
 			if (projectDef(enc_.project).toolDisabled[a.tool]) return false;
 			if (day_ >= cfg_.milestoneDeadline) return false;
@@ -333,6 +335,7 @@ bool Game::apply(const Action &a) {
 
 		case ACT_UPGRADE:
 			if (phase_ != PHASE_UPGRADE) return false;
+			if (a.skill < 0 || a.skill >= CAT_COUNT) return false;
 			if (stats_.level[a.skill] >= cfg_.maxLevel) return false;
 			doUpgrade(a.skill);
 			return true;
@@ -453,9 +456,11 @@ void Game::passProject() {
 	enc_.grade  = full ? cfg_.gradeFullClear : cfg_.gradePass;
 	enc_.passed = true;
 
+	const size_t from = log_.size();
 	emit(std::string(user_) + "@codam:~$ book evaluation", ST_BRIGHT);
 	emit(named(full ? pd.evalFullClear : pd.evalPass), ST_BRIGHT);
 	if (full) emit("125/125 -- Outstanding project!", ST_BRIGHT);
+	lastEvaluation_.assign(log_.begin() + from, log_.end());
 
 	const int slot = record_.projectsDone;
 	record_.daysPerProject[slot]    = enc_.daysSpent;

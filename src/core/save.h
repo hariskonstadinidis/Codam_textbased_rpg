@@ -22,8 +22,22 @@ struct SaveRecord {
 // Codam students will type `../` at a login prompt on purpose. (spec 7)
 std::string sanitiseUser(const std::string &raw);
 
+// What this run changed, compared with the record as it stood before it.
+struct RunOutcome {
+	int  previousBest      = 0;     // best finishing day before this run; 0 = none
+	int  previousBestGrade = 0;
+	bool beatBest          = false; // cleared, and strictly sooner than previousBest
+	bool firstClear        = false;
+};
+
+// `out` is reset first, so a login with no record never inherits another's.
+// On the web the record lives in localStorage; natively in ./saves/.
 bool loadSave(const std::string &user, SaveRecord &out);
 bool storeSave(const std::string &user, const SaveRecord &rec);
-void applyRun(SaveRecord &rec, const RunRecord &run);
+RunOutcome applyRun(SaveRecord &rec, const RunRecord &run);
+
+// A seed for a new session.  Fits 32 bits, so it survives a trip through a
+// JavaScript number.  Not for use when the player asked for --seed.
+uint64_t freshSeed();
 
 } // namespace codam
