@@ -544,6 +544,54 @@ on unseen seeds 63.4 and 91.2. All inside the bands.
 
 ---
 
+## Iteration 15 — masks, coupled bugs, deadline leaks and `--all` (measured, nothing applied)
+
+Roadmap target: `DECISION` over 20% with perfect at 100% and lay-expert at 65%
+or more. **No version reached it.** Scratch model of the current rules, 2 000 to
+10 000 runs a row; with nothing added it gives 65.8 / 92.0 against 63.4 / 91.4 in
+`codam-sim`. The rules had no definition, so several were tried:
+
+- masks: while this bug lives, hits on the other do nothing (M2) or 1 at most (M1)
+- coupled: fixing this bug takes 1 off the other (C1), or every hit does (C2)
+- leak: still alive after its third turn, it costs one extra day (L1)
+- `--all`: one command tries both bugs and does 1 to each that matches (A2), or
+  1 less than usual to each (A1)
+
+"Careless" always takes the largest expected progress now. "Special" is the
+share of projects that get one of the rules.
+
+| rules | special | lay-expert | coder-expert | DECISION, lay | ties, lay | careless |
+| --- | --- | --- | --- | --- | --- | --- |
+| none | - | 65.8 | 92.0 | 9.0 | 45 | 46.6 |
+| M2 | 60% | 55.5 | 83.6 | 12.1 | 34 | 14.0 |
+| M2 | 100% | 46.9 | 76.5 | 14.4 | 27 | 4.9 |
+| L1 | 60% | 61.0 | 89.6 | 9.2 | 38 | 39.6 |
+| A1 | - | 67.8 | 92.6 | 8.1 | 47 | 46.6 |
+| A2 | - | 77.8 | 95.9 | 9.8 | 50 | 46.6 |
+| M2 + C1 | 100% | 65.4 | 89.4 | 12.1 | 36 | 23.4 |
+| M2 + C1 + L1 + A2 | 75% | 74.1 | 93.0 | 9.8 | 47 | 31.0 |
+
+- **For a player who knows every type it is always 0**: with nothing unknown,
+  every button costs a whole number of days, so no margin falls under 0.35.
+  (`codam-sim` prints 1.6% for perfect because it scores with a coder's reading.)
+- **`--all` adds ties**, not decisions, and is used on 12% of turns at most.
+- **M2 + C1 is the best**, for another reason: planning beats careless play by
+  about 42 points instead of 19. At 70% it gives 65.5 / 90.0 / 11.2 (64.3 / 89.1
+  on other seeds), so it must be rarer still to hold the coder band of 90.
+
+**Found on the way: the printed project lean misleads.** A lay-expert who trusts
+it scores 21.8% `DECISION` today, which looks like the target, but wins less
+(62.2 against 65.8). Libft's bugs are 6 MEM / 4 RUN / 2 SYS, but the ones a
+beginner cannot read are 4 / 0 / 2. Knowing the true mix gives 73.7, so this can
+also be learnt by heart. Not fixed yet.
+
+Later roadmap targets as they stand: project order matters in 45.0% of runs
+(target 70), strace 24.4% of lay-expert commands (target 33), and `--no-lv3`
+costs a player who stacks one skill 9.2 points (lay) or 2.7 (coder) and the
+other strategies nothing: they rarely or never buy Lv3.
+
+---
+
 ## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool

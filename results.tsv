@@ -8,3 +8,4 @@ commit	agent	hypothesis	predicted	measured	kept
 678a62b	engine	localStorage records on web survive reload	3 persistence checks FAIL->PASS; sim unchanged	3/3 FAIL->PASS (CHROME_FLAGS=--use-angle=swiftshader); loadSave reset probe FAIL->PASS; fast gate identical	yes
 f60fddd	engine	header prerequisites make 'make web' rebuild after tunables.h edit	touch rebuilds, no-op stays no-op	touch tunables.h: 1 emcc rebuild; untouched: nothing to be done	yes
 -	engine	deal need/spread per run, valgrind hints at the other bug, deadline 12->11, redeal over the deadline	lay-exp 65.5 coder-exp 91.3	n=20000 lay-exp 63.4 coder-exp 91.4 (unseen 63.4/91.2); 1314144 setups enumerated, every one that fits 11 days cleared; 27/30000 runs redealt	yes
+-	engine	masks, coupled, deadline leak and --all raise DECISION above 20%	lay-exp DECISION >20, lay-exp >=65	scratch model: best 14.4% at lay-exp 46.9, about 11-12% at lay-exp 65; TUNING.md iteration 15	no
