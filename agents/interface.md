@@ -35,6 +35,10 @@ research before starting.
   No straight sides: shell, face and glass are bowed curves (`egg`), and the wide
   blend in `d_shell` is the neck. The glare is a list of separate room lights
   (`LAMPS`), not a haze. Knobs stand in front of the shell and show their backs.
+- The mouse is part of the machine: an arrow drawn on the glass (`.ptr`), and the
+  trackball (`.ball`, flecks over the render) turns with it and rumbles, louder
+  the faster it goes (`SND_ROLL`, UI volume, mute). Off the glass the arrow waits
+  at the edge and the system cursor shows. Mouse only, never touch.
 - The drawn keyboard follows the player: held keys stay down, clicks tap a key.
 - Everything in the game is inside the glass: login, desktop, windows, taskbar.
 - Desktop screen (fourth user reference, replaces the tabs and side panel): menu

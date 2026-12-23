@@ -22,6 +22,7 @@ namespace codam {
 enum SoundId {
 	SND_KEY = 0,       // SND_KEY .. SND_KEY + KEY_VARIANTS - 1
 	SND_SPACE = 8, SND_ENTER, SND_OPEN, SND_PASS, SND_ERROR, SND_DOOM,
+	SND_ROLL, // the trackball: a loop, played by the page while the mouse moves
 	SND_COUNT
 };
 static const int KEY_VARIANTS = 8;
@@ -77,6 +78,32 @@ struct Synth {
 		return s;
 	}
 
+	// A heavy ball turning on its bearings: a low rumble and small uneven ticks.
+	// The end is blended into the start, so that it loops without a seam.
+	std::vector<float> roll() {
+		const int n = SOUND_RATE * 3 / 2, fade = SOUND_RATE / 10;
+		std::vector<float> s(static_cast<size_t>(n + fade));
+		float low = 0.0f, lower = 0.0f, tick = 0.0f, hz = 1500.0f, t = 0.0f;
+		int next = 0;
+		for (int i = 0; i < n + fade; ++i, t += 1.0f / SOUND_RATE) {
+			low += 0.10f * (rnd() - low);
+			lower += 0.10f * (low - lower);
+			if (--next <= 0) {
+				next = static_cast<int>(SOUND_RATE * (0.021f + 0.009f * rnd()));
+				tick = 0.10f + 0.05f * rnd();
+				hz = 1500.0f + 450.0f * rnd();
+				t = 0.0f;
+			}
+			s[i] = lower * 1.9f + tick * std::sin(6.2831853f * hz * t) * std::exp(-t / 0.0016f);
+		}
+		for (int i = 0; i < fade; ++i) {
+			const float k = static_cast<float>(i) / fade;
+			s[i] = s[i] * k + s[n + i] * (1.0f - k);
+		}
+		s.resize(n);
+		return s;
+	}
+
 	std::vector<float> make(int id) {
 		static const float kOpen[] = {660.0f, 880.0f};
 		static const float kPass[] = {523.0f, 659.0f, 784.0f, 1047.0f};
@@ -89,6 +116,7 @@ struct Synth {
 		if (id == SND_OPEN)  return notes(kOpen, 2, 0.05f, 0.15f);
 		if (id == SND_PASS)  return notes(kPass, 4, 0.11f, 0.10f);
 		if (id == SND_ERROR) return notes(kErr, 2, 0.14f, 0.55f);
+		if (id == SND_ROLL)  return roll();
 		return doom();
 	}
 };
@@ -111,6 +139,9 @@ public:
 			sounds_[id] = LoadSoundFromWave(w);
 #endif
 		}
+#if defined(PLATFORM_WEB)
+		EM_ASM({ window.codamAudio.rollId = $0; }, SND_ROLL);
+#endif
 		ready_ = true;
 	}
 

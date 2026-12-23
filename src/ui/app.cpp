@@ -604,6 +604,7 @@ static void publish(Ui &ui) {
 	static const char *kPhase[] = {"login", "boot", "milestone", "select",
 	                               "encounter", "upgrade", "summary", "blackhole"};
 	platformPublish(kPhase[ui.game.phase()], ui.seed, ui.rec.runs, ui.game.day(),
+	                ui.set.muted ? 0 : ui.set.uiVolume,
 	                ui.targets, ui.grid.cols(), ui.grid.rows());
 }
 

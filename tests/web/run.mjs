@@ -382,6 +382,25 @@ add('browser', 'desktop-keycaps', DESKTOP, async b => {
   check('browser', !bad.length, 'drawn keyboard follows the player', bad.join('; '));
 });
 
+add('browser', 'desktop-pointer', DESKTOP, async b => {
+  await b.load();
+  const at = () => b.ev(`(()=>{const p=document.querySelector('.ptr').getBoundingClientRect(),m=codamMouse;
+    return {x:p.left,y:p.top,turned:m.turned,rolling:codamAudio.rolling}})()`);
+  const move = (x, y) => b.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  const bad = [];
+  let loud = 0;
+  await move(500, 200); await sleep(300);
+  const from = await at();
+  for (let i = 1; i <= 10; i++) { await move(500 + i * 20, 200 + i * 10); await b.frames(1); loud = Math.max(loud, (await at()).rolling); }
+  await sleep(600);
+  const to = await at();
+  if (Math.abs(to.x - 700) > 3 || Math.abs(to.y - 300) > 3) bad.push(`pointer at ${to.x},${to.y}, not 700,300`);
+  if (to.turned - from.turned < 1) bad.push(`ball turned ${(to.turned - from.turned).toFixed(2)}`);
+  if (!(loud > 0)) bad.push('rolling is silent');
+  if (to.rolling) bad.push('still rolling after the mouse stopped');
+  check('browser', !bad.length, 'pointer and trackball follow the mouse', bad.join('; '));
+});
+
 // After a reload, does the login screen (or hook) know about an earlier run?
 async function recordShown(b, name) {
   await b.load();

@@ -48,8 +48,12 @@
   .hot{position:absolute; z-index:3; padding:0; margin:0; border:0; background:transparent; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:rgba(190,255,196,.18)}
   .hot:hover{background:rgba(190,255,196,.07)}
   .hot.all:hover{background:none}
-  /* on a desk the pointer is part of the screen */
-  .desk .glass,.desk .hot,.desk .start{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='28' viewBox='0 0 11 14' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2H7v1h1v2H7v1H5v-1H4v-2H3v1H2v1H0z' fill='%23031007'/%3E%3Cpath d='M1 1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1H6v1h1v2H5v-1H4V9H3v1H2v1H1z' fill='%2396ee7c'/%3E%3C/svg%3E") 1 1,pointer}
+  /* on a desk the pointer is drawn on the glass, and the trackball turns with it */
+  .ptr,.ball{display:none; position:absolute; pointer-events:none}
+  .desk .glass.mouse,.desk .glass.mouse *{cursor:none}
+  .desk .mouse .ptr{display:block; z-index:5; left:0; top:0; width:calc(22px*max(var(--s),.8)); height:calc(28px*max(var(--s),.8)); filter:drop-shadow(0 0 3px rgba(130,240,110,.55));
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='28' viewBox='0 0 11 14' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2H7v1h1v2H7v1H5v-1H4v-2H3v1H2v1H0z' fill='%23031007'/%3E%3Cpath d='M1 1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1H6v1h1v2H5v-1H4V9H3v1H2v1H1z' fill='%2396ee7c'/%3E%3C/svg%3E") 0 0/100% 100% no-repeat}
+  .desk .ball{display:block; left:calc(1340px*var(--s)); top:calc(709px*var(--s)); width:calc(158px*var(--s)); height:calc(130px*var(--s)); mix-blend-mode:screen}
   #name{position:absolute; left:0; top:0; width:1px; height:1px; opacity:0; border:0; padding:0; font-size:16px}
 
   .start{
@@ -75,10 +79,12 @@
           <span>&#9211; Press to power on</span>
           <small>loading&hellip;</small>
         </button>
+        <div class="ptr" aria-hidden="true"></div>
       </div>
     </div>
     <p class="plate">Fan project, not affiliated with Codam. No real passwords.</p>
     <div class="deck" aria-hidden="true"></div>
+    <canvas class="ball" aria-hidden="true"></canvas>
   </div>
 </main>
 
@@ -196,8 +202,115 @@
         src.buffer = bufs[id]; src.playbackRate.value = pitch; vol.gain.value = gain;
         src.connect(vol); vol.connect(ctx.destination); src.start();
         this.played++;
+      },
+      // The trackball: one loop, louder and brighter the faster it turns.
+      // `speed` is 0..1; at 0 it dies away.
+      rolling: 0,
+      roll: function (speed) {
+        var st = window.codamState, want = st ? speed * st.volume / 4 : 0;
+        if (!ctx || ctx.state !== 'running' || !raw[this.rollId]) return;
+        if (!this.loop) {
+          if (!want) return;
+          var r = raw[this.rollId], buf = ctx.createBuffer(1, r.samples.length, r.rate);
+          buf.getChannelData(0).set(r.samples);
+          var src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), vol = ctx.createGain();
+          src.buffer = buf; src.loop = true; low.type = 'lowpass'; vol.gain.value = 0;
+          src.connect(low); low.connect(vol); vol.connect(ctx.destination); src.start();
+          this.loop = { src: src, low: low, vol: vol };
+        }
+        this.rolling = want;
+        var t = ctx.currentTime;
+        this.loop.vol.gain.setTargetAtTime(0.75 * Math.sqrt(want), t, want ? 0.02 : 0.05);
+        if (!want) return;
+        this.loop.src.playbackRate.setTargetAtTime(0.75 + 0.6 * speed, t, 0.05);
+        this.loop.low.frequency.setTargetAtTime(700 + 4200 * speed, t, 0.05);
       }
     };
+  })();
+
+  // The mouse: an arrow on the glass, and the trackball that moves it.  Over the
+  // rest of the machine the arrow waits at the edge and the ball still turns.
+  window.codamMouse = (function () {
+    var glass = document.getElementById('glass'), ptr = document.querySelector('.ptr');
+    var cv = document.querySelector('.ball'), g = cv.getContext('2d');
+    var W = 158, H = 130, CX = 79, CY = 72, R = 72; // of the drawing, as in the style sheet
+    var flecks = [], seed = 7, last = null, goX = 0, goY = 0, busy = false, speed = 0, then = 0;
+    function rnd() { seed = seed * 16807 % 2147483647; return seed / 2147483647; }
+    for (var i = 0; i < 130; i++) {
+      var z = rnd() * 2 - 1, a = rnd() * 6.2832, q = Math.sqrt(1 - z * z);
+      flecks.push([q * Math.cos(a), q * Math.sin(a), z, 0.7 + 1.9 * rnd() * rnd(), rnd() < 0.3]);
+    }
+    function draw() {
+      var w = Math.round(cv.clientWidth * (window.devicePixelRatio || 1));
+      if (!w) return;
+      if (cv.width !== w) { cv.width = w; cv.height = Math.round(w * H / W); }
+      g.setTransform(w / W, 0, 0, w / W, 0, 0);
+      g.clearRect(0, 0, W, H);
+      g.save(); // what shows of the ball: a dome above, the rim of the socket below
+      g.beginPath(); g.ellipse(CX, CY, R - 1, 65, 0, Math.PI, 0); g.ellipse(CX, CY, R - 1, 49, 0, 0, Math.PI); g.clip();
+      flecks.forEach(function (f) {
+        if (f[2] < 0.06) return;
+        // Lit from above, thinning out towards the edge it turns away over.
+        var light = Math.min(1, f[2] * 1.6) * (0.62 - 0.45 * f[1]);
+        g.globalAlpha = Math.max(0.05, light);
+        g.fillStyle = f[4] ? '#d8a878' : '#7fa7a4';
+        g.beginPath();
+        g.ellipse(CX + f[0] * R, CY + f[1] * R * 0.93, f[3] * Math.max(0.25, f[2]), f[3],
+                  Math.atan2(f[1], f[0]), 0, 6.2832);
+        g.fill();
+      });
+      g.restore();
+    }
+    function turn(ax, ay) { // the near side goes the way the mouse went
+      var cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay);
+      flecks.forEach(function (f) {
+        var x = f[0] * cx + f[2] * sx, z = f[2] * cx - f[0] * sx;
+        var y = f[1] * cy + z * sy; z = z * cy - f[1] * sy;
+        var n = Math.sqrt(x * x + y * y + z * z);
+        f[0] = x / n; f[1] = y / n; f[2] = z / n;
+      });
+      api.turned += Math.abs(ax) + Math.abs(ay);
+    }
+    function step(now) {
+      var dt = Math.min(0.1, Math.max(0.004, (now - then) / 1000));
+      then = now;
+      var k = 1 - Math.exp(-dt / 0.035), x = goX * k, y = goY * k; // it has some weight
+      goX -= x; goY -= y;
+      turn(x, y);
+      draw();
+      var v = Math.min(1, Math.hypot(x, y) / dt / 14);
+      speed += (v - speed) * Math.min(1, dt / 0.03);
+      busy = Math.hypot(goX, goY) > 0.002 || speed > 0.01;
+      window.codamAudio.roll(busy ? speed : 0);
+      if (busy) requestAnimationFrame(step); else speed = 0;
+    }
+    function place(x, y) {
+      var b = glass.getBoundingClientRect(), pad = 6, r = parseFloat(getComputedStyle(glass).borderTopLeftRadius) - pad;
+      x = Math.max(pad, Math.min(b.width - 20, x - b.left));
+      y = Math.max(pad, Math.min(b.height - 28, y - b.top));
+      // Round the corners, as the glass is.
+      var cx = Math.max(pad + r, Math.min(b.width - pad - r, x)), cy = Math.max(pad + r, Math.min(b.height - pad - r, y));
+      var d = Math.hypot(x - cx, y - cy);
+      if (d > r) { x = cx + (x - cx) * r / d; y = cy + (y - cy) * r / d; }
+      ptr.style.transform = 'translate(' + (x - 1) + 'px,' + (y - 1) + 'px)';
+    }
+    window.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse' || !document.body.classList.contains('desk')) return;
+      glass.classList.add('mouse');
+      place(e.clientX, e.clientY);
+      if (last) {
+        var s = +document.body.style.getPropertyValue('--s') || 1, gear = 1.7 * R * s;
+        goX += (e.clientX - last[0]) / gear; goY += (e.clientY - last[1]) / gear;
+        if (!busy) { busy = true; then = performance.now(); requestAnimationFrame(step); }
+      }
+      last = [e.clientX, e.clientY];
+    }, { passive: true });
+    // Coming back in somewhere else is not a movement.
+    document.documentElement.addEventListener('mouseleave', function () { last = null; });
+    window.addEventListener('resize', function () { requestAnimationFrame(draw); });
+    var api = { turned: 0 };
+    draw();
+    return api;
   })();
 
   function powerOn() {

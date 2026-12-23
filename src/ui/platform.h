@@ -69,13 +69,13 @@ static void platformCanvasSize(float w, float h) {
 	}, static_cast<double>(w), static_cast<double>(h));
 }
 
-static void platformPublish(const char *phase, uint64_t seed, int runs, int day,
+static void platformPublish(const char *phase, uint64_t seed, int runs, int day, int volume,
                             const std::vector<Target> &targets, int cols, int rows) {
 	char buf[160];
 	std::snprintf(buf, sizeof(buf),
-	              "{\"phase\":\"%s\",\"seed\":%llu,\"runs\":%d,\"day\":%d,"
+	              "{\"phase\":\"%s\",\"seed\":%llu,\"runs\":%d,\"day\":%d,\"volume\":%d,"
 	              "\"cols\":%d,\"rows\":%d,\"targets\":[",
-	              phase, static_cast<unsigned long long>(seed), runs, day, cols, rows);
+	              phase, static_cast<unsigned long long>(seed), runs, day, volume, cols, rows);
 	std::string json = buf;
 	for (size_t i = 0; i < targets.size(); ++i) {
 		const Target &t = targets[i];
@@ -96,7 +96,7 @@ static bool platformReducedMotion() { return false; }
 static bool platformViewport(int &, int &, float &) { return false; }
 static void platformCanvasSize(float, float) {}
 static bool platformDesktop() { return true; }
-static void platformPublish(const char *, uint64_t, int, int,
+static void platformPublish(const char *, uint64_t, int, int, int,
                             const std::vector<Target> &, int, int) {}
 #endif
 
