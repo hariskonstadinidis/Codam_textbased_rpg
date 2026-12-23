@@ -12,20 +12,20 @@ struct AppInfo { App app; const char *key, *name; int icon; };
 
 // Keys are chosen to stay clear of the game's own (1 2 3 v g s e r Enter).
 static const AppInfo kApps[] = {
-	{APP_INTRA,      "p", "intra",    0x25A3},
+	{APP_INTRA,      "p", "intra",    0x25A0},
 	{APP_TERMINAL,   "t", "terminal", 0x25B6},
-	{APP_MAIL,       "i", "mail",     0x25A4},
+	{APP_MAIL,       "i", "mail",     0x25A3},
 	{APP_EVALUATION, "y", "evaluate", 0x25C6},
 	{APP_SKILLS,     "k", "skills",   0x25B2},
-	{APP_RECORDS,    "l", "records",  0x25A6},
-	{APP_SETTINGS,   "o", "settings", 0x25CE},
-	{APP_README,     "h", "readme",   0x25A1},
+	{APP_RECORDS,    "l", "records",  0x25A0},
+	{APP_SETTINGS,   "o", "settings", 0x25C9},
+	{APP_README,     "h", "readme",   0x25A3},
 };
 static const int APP_TOTAL = 8;
 
 static const int ICONW = 11; // the icon column on a wide screen
 // Taller under a thumb than under a mouse.
-inline int barHeight(const Ui &ui) { return ui.narrow() ? 3 : 2; }
+inline int barHeight(const Ui &ui) { return ui.narrow() ? 3 : 1; }
 
 // The program the run itself is in: it is what shows when nothing is opened.
 inline App phaseApp(Phase p) {
@@ -81,8 +81,8 @@ inline void drawIcons(Ui &ui) {
 		if (on) gr.fill(0, y, ICONW - 1, std::min(step, 3), ' ', CS_INVERT);
 		gr.put(4, y, a.icon, on ? CS_INVERT : CS_BRIGHT);
 		const int len = CellGrid::visualWidth(a.name);
-		gr.text((ICONW - 1 - len) / 2, y + 1, a.name, st);
-		if (step >= 3) gr.text(3, y + 2, std::string("(") + a.key + ")", on ? CS_INVERT : CS_DIM);
+		gr.text((ICONW - 1 - len) / 2, y + 1, upper(a.name), st);
+		if (step >= 3) gr.text(3, y + 2, std::string("(") + a.key + ")", on ? CS_INVERT : CS_NORMAL);
 		ui.hit(0, y, ICONW - 1, std::min(step, 3), a.key);
 	}
 }
@@ -112,9 +112,9 @@ inline void drawTaskbar(Ui &ui) {
 		return;
 	}
 	gr.textClipped(1, y, ICONW + 2, ui.loginBuf + "@codam", CS_BAR);
-	gr.textClipped(ICONW + 5, y, cols - ICONW - 22,
+	gr.textClipped(ICONW + 14, y, cols - ICONW - 31,
 	               ui.app != APP_NONE ? "[esc] close window"
-	                                  : "[h] help  [o] settings  [m] motion",
+	                                  : "[h] help   [o] settings   [m] motion",
 	               CS_BAR);
 	const std::string label = "[n] " + mute;
 	gr.text(cols - 1 - CellGrid::visualWidth(label), y, label, CS_BAR);

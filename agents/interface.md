@@ -23,18 +23,19 @@ research before starting.
 `#pad` or with `data-key` (1 2 3 v g s e r Enter). See tests/web/run.mjs.
 
 ## Design decisions from research (start here)
-- Readability beats CRT: body text >=18 CSS px, <=80 columns; phone is its own
+- Readability beats CRT: <=80 columns; phone text >=18 CSS px; phone is its own
   layout (about 36 columns), not a shrunk desktop.
 - Screen palette (user decision, replaces the blue one): green phosphor. bg
-  #050B06, text #5CC868, bright #BEFFC4, amber #FFB030 for danger only (always
+  #050B06, text #A6F4A0, bright #C6FFB8, amber #FFBE1C for danger only (always
   with a symbol or word). Dim text must still reach 4.5:1. No blue on screen.
-- Machine (user reference photo): white rounded outer shell, deep teal-blue
-  face, rounded glass set left, slim control panel with one small knob on the
-  right, camera dot on top, pivot knobs on the sides, low white keyboard tray
-  with teal and cyan two-tone keys and a black trackball, dark green wall.
+- Machine (second user reference, replaces the first): one moulded cream shell,
+  teal funnel bezel, wide bulging glass, ribbed side knobs, button and LED on the
+  right, full keyboard with legends and a black trackball, dark green room. It is
+  a render from `tools/machine.py` with texture from `machine_finish.py`; phones get the same colours as a thin frame.
+- The drawn keyboard follows the player: held keys stay down, clicks tap a key.
 - Everything in the game is inside the glass: login, desktop, windows, taskbar.
-- Better ratio than the photo: glass about 4:3 and as large as possible, side
-  panel narrow, keyboard may be cropped by the bottom edge. Text stays >=18px.
+- On a desk the grid is always 92x26 and scales with the machine; lines never
+  go below 14.6px, the front of the keyboard is cropped first.
 - Draw it as original art. No show names, logos, fonts or screens; do not ship
   or trace the photo.
 - CRT: separate saved toggles for scanlines and glow; scanlines <=8%, off on

@@ -236,7 +236,10 @@ const step = (key, cx, cy) => ({ key, cell: [cx, cy] });
 async function press(b, method, s) {
   if (method === 'keyboard') return b.key(s.key);
   if (method === 'shorttap') return b.key(s.key, false);
-  if (method === 'mouse') return b.click(...await b.cellPoint(...s.cell));
+  if (method === 'mouse') {                  // where the game says the control is
+    const t = (await b.hook())?.targets?.find(t => t.name.toLowerCase() === s.key.toLowerCase());
+    return b.click(...(t ? [t.x + t.w / 2, t.y + t.h / 2] : await b.cellPoint(...s.cell)));
+  }
   // touch: an on-page button if the page offers one, else a tap on the canvas.
   const label = s.key === 'Enter' ? 'enter' : s.key;
   const find = `[...document.querySelectorAll('button[data-key],#pad button')].find(e=>
@@ -340,7 +343,7 @@ for (const view of [DESKTOP, PHONE]) add('browser', `${view.name}-layout`, view,
   if (Math.abs(m.c.w / m.c.h - m.bw / m.bh) > 0.02) bad.push(`canvas is stretched (${m.bw}x${m.bh} shown ${m.c.w.toFixed(0)}x${m.c.h.toFixed(0)})`);
   if (view.mobile && m.pad && m.pad.bottom - m.c.y > view.h) bad.push('screen and touch buttons do not fit together');
   check('browser', !bad.length, `${view.name} ${view.w}x${view.h} no cropping`,
-        bad.join('; ') || `canvas ${m.c.w.toFixed(0)}x${m.c.h.toFixed(0)}, ${(m.c.w / COLS).toFixed(1)}px per column`);
+        bad.join('; ') || `canvas ${m.c.w.toFixed(0)}x${m.c.h.toFixed(0)}, ${(m.c.w / ((await b.hook())?.cols ?? COLS)).toFixed(1)}px per column`);
 });
 
 for (const [view, method] of [[DESKTOP, 'keyboard'], [DESKTOP, 'mouse'], [PHONE, 'touch']])
@@ -356,6 +359,26 @@ add('browser', 'desktop-shorttap', DESKTOP, async b => {
   await b.save(r.ok ? 'end' : 'stuck');
   check('browser', r.ok, 'desktop short key taps all register',
         r.ok ? '' : `after a loss run of 0ms taps: expected ${r.want}, on '${r.got}' screen`);
+});
+
+add('browser', 'desktop-keycaps', DESKTOP, async b => {
+  await b.load();
+  const down = () => b.ev(`[...document.querySelectorAll('.deck i.down')].map(e=>e.dataset.cap).join()`);
+  const key = (type, k, code) => b.cmd('Input.dispatchKeyEvent', { type, key: k, code, text: type === 'keyDown' && k.length === 1 ? k : undefined });
+  const bad = [];
+  for (const [k, code, cap] of [['g', 'KeyG', 'G'], ['1', 'Digit1', '1'], ['Backspace', 'Backspace', 'BACK'], ['Shift', 'ShiftRight', 'SHIFT2']]) {
+    await key('keyDown', k, code); await sleep(200);
+    const held = await down();
+    await key('keyUp', k, code); await sleep(200);
+    const after = await down();
+    if (held !== cap || after) bad.push(`${code}: held '${held}', then '${after}'`);
+  }
+  // A click on the screen presses the key it stands for.
+  await b.ev(`document.querySelector('.hot[data-key=Enter]').click()`);
+  if (await down() !== 'ENTER') bad.push('clicking continue does not press ENTER');
+  await sleep(300);
+  if (await down()) bad.push('ENTER stays down after a click');
+  check('browser', !bad.length, 'drawn keyboard follows the player', bad.join('; '));
 });
 
 // After a reload, does the login screen (or hook) know about an earlier run?

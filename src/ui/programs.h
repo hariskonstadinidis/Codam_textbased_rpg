@@ -183,19 +183,19 @@ inline void drawMail(Ui &ui, bool briefing) {
 	const int gap = tight ? 0 : 1;
 	int y = r.y;
 	if (!ui.narrow()) { // an inbox above the message, so the window is used
-		y = para(gr, r, y, "INBOX", CS_DIM);
+		y = para(gr, r, y, "INBOX", CS_BRIGHT);
 		gr.fill(r.x, y, r.w, 1, ' ', CS_BAR);
-		gr.text(r.x + 1, y, "\xE2\x96\xB6 pace system    Milestone 1", CS_BAR);
+		gr.text(r.x + 1, y, "\xE2\x96\xB6 pace system         Milestone 1", CS_BAR);
 		gr.text(r.x + r.w - 7, y++, "today", CS_BAR);
-		y = para(gr, r, y, "  norminette     Your header is 82 columns wide", CS_DIM);
-		y = para(gr, r, y, "  bocal          Please stop unplugging the mice", CS_DIM);
-		gr.hline(r.x, y++, r.w, GL_H, CS_GHOST);
+		y = para(gr, r, y, "   norminette          Your header is 82 columns wide", CS_NORMAL);
+		y = para(gr, r, y, "   bocal               Please stop unplugging the mice", CS_NORMAL);
+		gr.hline(r.x, y++, r.w, GL_H, CS_NORMAL);
 	}
 	if (!tight && ui.narrow()) y = para(gr, r, y, "From: pace system", CS_DIM);
 	y = para(gr, r, y, "Subject: Milestone 1", CS_BRIGHT);
-	gr.hline(r.x, y, textWidth(r.w), GL_H, CS_GHOST);
-	y += 1 + gap;
-	y = para(gr, r, y, "Three projects. One deadline. You pick the order.", CS_BRIGHT);
+	gr.hline(r.x, y, r.w, GL_H, CS_NORMAL);
+	y += ui.narrow() ? 1 + gap : 1;
+	y = para(gr, r, y, "Three projects. One deadline. You pick the order.", CS_NORMAL);
 	y = para(gr, r, y + gap, "Every project hides two bugs and shows you the symptoms. "
 	                         "Read them, then run the command that finds that kind of bug.",
 	         CS_NORMAL);
@@ -203,25 +203,34 @@ inline void drawMail(Ui &ui, bool briefing) {
 	y = para(gr, r, y + gap, fmt("You have %d days. Clear all three or you blackhole.",
 	                             ui.game.deadline()), CS_ACCENT);
 	const int sk = ui.game.startingSkill();
-	y = para(gr, r, y + gap, std::string("Your Piscine skill: ") + categoryTag(sk) + " " +
+	const int at = y + (ui.narrow() ? gap : 0);
+	y = para(gr, r, at, std::string("Your Piscine skill: ") + categoryTag(sk) + " " +
 	         categoryGlyph(sk) + " " + categoryName(sk) + " at Lv2. " + toolCommand(sk) +
-	         " kills one of those in a single day.", CS_BRIGHT);
+	         " kills one of those in a single day.", CS_NORMAL);
+	gr.text(r.x + 20, at, categoryTag(sk), CS_BRIGHT); // the one word to remember
 	if (!ui.narrow()) {
-		y = para(gr, r, y, "Your projects:", CS_DIM);
+		y = para(gr, r, y, "Your projects:", CS_NORMAL);
 		const std::vector<int> &rem = ui.game.projectsRemaining();
 		for (size_t i = 0; i < rem.size() && y < r.y + r.h; ++i, ++y) {
-			gr.text(r.x + 2, y, projectDef(rem[i]).name, CS_NORMAL);
-			gr.textClipped(r.x + 20, y, r.w - 20, mostly(projectDef(rem[i])), CS_DIM);
+			gr.text(r.x + 3, y, projectDef(rem[i]).name, CS_NORMAL);
+			gr.textClipped(r.x + 25, y, r.w - 25, mostly(projectDef(rem[i])), CS_NORMAL);
 		}
 	}
-	if (ui.rec.runs > 0) {
+	if (ui.rec.runs > 0 && !ui.narrow()) { // beside the button: the page is full
+		const int x = win.x + 48, top = win.y + win.h - 3;
+		gr.text(x, top, fmt("Runs: %d.  Cleared: %d.", ui.rec.runs, ui.rec.clears), CS_DIM);
+		gr.text(x, top + 1, fmt("Blackholed: %d.", ui.rec.blackholed), CS_DIM);
+		if (ui.rec.bestScore > 0)
+			gr.text(x, top + 2, fmt("Best: day %d, grade %d.", ui.rec.bestScore,
+			                        ui.rec.bestGrade), CS_DIM);
+	} else if (ui.rec.runs > 0) {
 		y = para(gr, r, y + gap, fmt("Runs: %d.  Cleared: %d.  Blackholed: %d.",
 		                             ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
 		if (ui.rec.bestScore > 0)
 			y = para(gr, r, y, fmt("Personal best: day %d.  Best grade: %d.",
 			                       ui.rec.bestScore, ui.rec.bestGrade), CS_DIM);
 	}
-	const Rect b{r.x, std::min(y + gap, win.y + win.h - 3), std::min(r.w, 36), 3};
+	const Rect b{r.x, std::min(y + gap, win.y + win.h - 3), std::min(r.w, 46), 3};
 	if (briefing) button(ui, b, "[enter] open intra", "Enter", true);
 	else          button(ui, b, "[esc] close", "Esc");
 }

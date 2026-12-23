@@ -27,50 +27,110 @@ static int FONTSIZE = 18;
 // --- phosphor -----------------------------------------------------------------
 // Green only; amber is kept for danger.  Every colour that carries text is at
 // least 4.5:1 against the background.
+#if defined(PLATFORM_WEB)
+// The page adds the canvas to the glass behind it as light, so black is clear.
+static const Color kBackground = {   0,   0,   0, 255 };
+#else
 static const Color kBackground = {   5,  11,   6, 255 }; // #050B06
-static const Color kBarFill    = {  18,  48,  24, 255 };
-static const Color kFrame      = {  42,  96,  50, 255 }; // lines, never text
+#endif
+static const Color kBarFill    = {  16,  74,  26, 255 };
+static const Color kLitFill    = { 124, 230, 122, 255 };
+static const Color kFrame      = {  92, 172,  94, 255 }; // lines, never text
 static const Color kPalette[CS_COUNT] = {
-	{  62, 140,  72, 255 }, // ghost   -- struck-out and finished things
-	{  72, 157,  82, 255 }, // dim
-	{  92, 200, 104, 255 }, // normal  #5CC868
-	{ 190, 255, 196, 255 }, // bright  #BEFFC4
-	{ 255, 176,  48, 255 }, // accent  #FFB030 danger
+	{  66, 150,  78, 255 }, // ghost   -- struck-out and finished things
+	{ 128, 208, 128, 255 }, // dim
+	{ 166, 244, 160, 255 }, // normal
+	{ 198, 255, 184, 255 }, // bright
+	{ 255, 190,  28, 255 }, // accent  #FFBE1C danger
 	{   5,  11,   6, 255 }, // invert  on a lit cell
-	{ 255, 176,  48, 255 }, // error   amber too, always with a word
-	{ 190, 255, 196, 255 }, // bar     on kBarFill
+	{ 255, 190,  28, 255 }, // error   amber too, always with a word
+	{ 198, 255, 184, 255 }, // bar     on kBarFill
 };
 
-static void blit(Ui &ui, const Font &font, float shakeX, float shakeY) {
+static bool isRule(int glyph) { return glyph >= 0x2500 && glyph < 0x2580; }
+
+// Rules are drawn rather than typed: a phosphor dash per cell, joined exactly
+// to its neighbours at every size.
+static void drawRule(int glyph, int x, int y, Color col, bool strong) {
+	const int t = std::max(1, CELLH / (strong ? 9 : 14));
+	const int mx = x + (CELLW - t) / 2, my = y + (CELLH - t) / 2;
+	const int gap = std::max(2, CELLW / 4), vgap = std::max(2, CELLH / 6);
+	bool l = false, r = false, u = false, d = false;
+	switch (glyph) {
+		case GL_H: case GL_HH:
+			DrawRectangle(x + gap / 2, my, CELLW - gap, t, col); return;
+		case GL_V: case GL_VV:
+			DrawRectangle(mx, y + vgap / 2, t, CELLH - vgap, col); return;
+		case GL_TL: r = d = true; break;
+		case GL_TR: l = d = true; break;
+		case GL_BL: r = u = true; break;
+		case GL_BR: l = u = true; break;
+		default:    l = r = u = d = true; break;
+	}
+	if (l) DrawRectangle(x + gap / 2, my, mx + t - x - gap / 2, t, col);
+	if (r) DrawRectangle(mx, my, x + CELLW - gap / 2 - mx, t, col);
+	if (u) DrawRectangle(mx, y, t, my + t - y, col);
+	if (d) DrawRectangle(mx, my, t, y + CELLH - my, col);
+}
+
+static void blit(Ui &ui, const Font &font, const Font &bold, float shakeX, float shakeY) {
 	ClearBackground(kBackground);
 	const int cols = ui.grid.cols(), rows = ui.grid.rows();
+	// Text sits in the middle of a line that may be taller than it.
+	const float drop = std::max(0, (CELLH - FONTSIZE) / 2);
 	const int px = static_cast<int>(shakeX), py = static_cast<int>(shakeY);
 
 	for (int y = 0; y < rows; ++y) {
 		for (int x = 0; x < cols; ++x) {
 			const Cell &c = ui.grid.at(x, y);
-			const Vector2 pos = { static_cast<float>(px + x * CELLW),
-			                      static_cast<float>(py + y * CELLH) };
+			Vector2 pos = { static_cast<float>(px + x * CELLW),
+			                      static_cast<float>(py + y * CELLH) + drop };
 			if (c.style == CS_INVERT)
-				DrawRectangle(px + x * CELLW, py + y * CELLH, CELLW, CELLH, kPalette[CS_NORMAL]);
+				DrawRectangle(px + x * CELLW, py + y * CELLH, CELLW, CELLH, kLitFill);
 			else if (c.style == CS_BAR)
 				DrawRectangle(px + x * CELLW, py + y * CELLH, CELLW, CELLH, kBarFill);
 			if (c.glyph == ' ' || c.glyph == 0) continue;
-			const bool rule = c.glyph >= 0x2500 && c.glyph < 0x2580;
+			const bool rule = isRule(c.glyph);
 			const Color col = (rule && c.style == CS_GHOST) ? kFrame : kPalette[c.style];
+			if (rule) {
+				if (ui.set.glow && c.style == CS_BRIGHT) {
+					Color halo = col;
+					halo.a = 40;
+					drawRule(c.glyph, px + x * CELLW, py + y * CELLH - 1, halo, true);
+					drawRule(c.glyph, px + x * CELLW, py + y * CELLH + 1, halo, true);
+				}
+				drawRule(c.glyph, px + x * CELLW, py + y * CELLH, col, c.style == CS_BRIGHT);
+				continue;
+			}
+			const bool heavy = c.style == CS_BRIGHT || c.style == CS_ACCENT || c.style == CS_ERROR ||
+			                   c.style == CS_INVERT || c.style == CS_BAR;
+			const Font &face = heavy ? bold : font;
+			// Icons and category shapes fill their cell and a little more.
+			const bool shape = c.glyph >= 0x25A0 && c.glyph <= 0x25CF;
+			const float size = shape ? FONTSIZE * 1.3f : FONTSIZE;
+			if (shape) {
+				pos.x -= FONTSIZE * 0.09f;
+				pos.y -= FONTSIZE * 0.17f;
+			}
 			// Phosphor bloom, but only where the eye is meant to go -- cheap,
 			// and it keeps body text crisp.
 			if (ui.set.glow && (c.style == CS_BRIGHT || c.style == CS_ACCENT ||
 			                    c.style == CS_ERROR)) {
 				Color halo = col;
-				halo.a = 36;
+				halo.a = 30;
+				const float s = std::max(1.0f, CELLH / 22.0f);
 				for (int d = 0; d < 4; ++d) {
-					const Vector2 o = { pos.x + (d == 0 ? -1.f : d == 1 ? 1.f : 0.f),
-					                    pos.y + (d == 2 ? -1.f : d == 3 ? 1.f : 0.f) };
-					DrawTextCodepoint(font, c.glyph, o, FONTSIZE, halo);
+					const Vector2 o = { pos.x + (d == 0 ? -s : d == 1 ? s : 0.f),
+					                    pos.y + (d == 2 ? -s : d == 3 ? s : 0.f) };
+					DrawTextCodepoint(face, c.glyph, o, size, halo);
 				}
 			}
-			DrawTextCodepoint(font, c.glyph, pos, FONTSIZE, col);
+			DrawTextCodepoint(face, c.glyph, pos, size, col);
+			if (!heavy) { // a beam is never as thin as the regular weight
+				Color again = col;
+				again.a = 120;
+				DrawTextCodepoint(face, c.glyph, Vector2{pos.x + FONTSIZE / 40.0f, pos.y}, size, again);
+			}
 		}
 	}
 
@@ -322,7 +382,7 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 // everything the loop touches lives here instead of on runApp's stack.
 struct AppRuntime {
 	Ui          ui;
-	Font        font;
+	Font        font, bold;
 	std::string screenshot, script;
 	size_t      scriptPos    = 0;
 	int         frameLimit   = 0;
@@ -373,7 +433,7 @@ static void publish(Ui &ui) {
 
 // DejaVu Sans Mono is the reference face, but any monospace with box-drawing
 // glyphs will do.  Tried in order so a local build works without setup.
-static Font loadTerminalFont(int size) {
+static Font loadTerminalFont(int size, bool bold) {
 	// ASCII plus the box-drawing and geometric shapes the UI is built from.
 	std::vector<int> cps;
 	for (int c = 32; c < 127; ++c) cps.push_back(c);
@@ -381,11 +441,11 @@ static Font loadTerminalFont(int size) {
 	cps.push_back(0x2014);
 	for (int c = 0x2190; c <= 0x2193; ++c) cps.push_back(c);
 	for (int c = 0x2500; c <= 0x25CF; ++c) cps.push_back(c);
-	static const char *kPaths[] = {
+	const char *kPaths[] = {
 #if defined(PLATFORM_WEB)
-		"font.ttf",
+		bold ? "bold.ttf" : "font.ttf",
 #endif
-		"assets/DejaVuSansMono.ttf",
+		bold ? "assets/DejaVuSansMono-Bold.ttf" : "assets/DejaVuSansMono.ttf",
 		"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
 		"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
 		"/Library/Fonts/DejaVuSansMono.ttf",
@@ -402,8 +462,8 @@ static Font loadTerminalFont(int size) {
 	return GetFontDefault();
 }
 
-// Fits the grid to the room there is.  Below 900px the phone layout is used;
-// text only shrinks below 18px when even that will not fit.
+// Fits the grid to the room there is.  On a desk the glass is always 92 x 26
+// and the page says how big it is; below 900px the phone layout is used.
 static void fitScreen(AppRuntime &A) {
 	int w, h;
 	float dpr;
@@ -418,18 +478,27 @@ static void fitScreen(AppRuntime &A) {
 		cols = std::max(31, std::min(cols, 59));
 		rows = std::max(28, std::min(rows, 40));
 	} else {
-		// A glass of roughly 4:3, so never much wider than 1.4 times its height.
-		rows = std::max(28, std::min(rows, 34));
-		cols = std::max(80, std::min(cols, rows * 14 / 5));
+		cols = 92;
+		rows = 26;
 	}
 	const float scale = std::min(1.0f, std::min(w / (cols * 11.0f), h / (rows * 22.0f)));
-	CELLW = std::max(1, static_cast<int>(11 * scale * dpr));
-	CELLH = std::max(2, static_cast<int>(22 * scale * dpr));
-	const int size = std::max(1, static_cast<int>(18 * scale * dpr + 0.5f));
+	int size;
+	if (platformDesktop()) {
+		// Fill the glass; it has room to spare at the sides, so round up there.
+		CELLW = std::max(1, static_cast<int>(w * dpr / cols + 0.5f));
+		CELLH = std::max(2, static_cast<int>(h * dpr / rows));
+		size = std::max(1, std::min(static_cast<int>(CELLW / 0.6f), CELLH * 19 / 20));
+	} else {
+		CELLW = std::max(1, static_cast<int>(11 * scale * dpr));
+		CELLH = std::max(2, static_cast<int>(22 * scale * dpr));
+		size = std::max(1, static_cast<int>(18 * scale * dpr + 0.5f));
+	}
 	if (size != FONTSIZE) {
 		UnloadFont(A.font);
+		UnloadFont(A.bold);
 		FONTSIZE = size;
-		A.font = loadTerminalFont(size);
+		A.font = loadTerminalFont(size, false);
+		A.bold = loadTerminalFont(size, true);
 	}
 	A.ui.grid = CellGrid(cols, rows);
 	SetWindowSize(cols * CELLW, rows * CELLH);
@@ -470,7 +539,7 @@ static void frameStep() {
 	compose(ui);
 	publish(ui);
 	BeginDrawing();
-	blit(ui, A.font, sx, sy);
+	blit(ui, A.font, A.bold, sx, sy);
 	EndDrawing();
 
 	A.frame++;
@@ -517,7 +586,8 @@ int runApp(int argc, char **argv) {
 #endif
 	SetExitKey(0);
 
-	app.font = loadTerminalFont(FONTSIZE);
+	app.font = loadTerminalFont(FONTSIZE, false);
+	app.bold = loadTerminalFont(FONTSIZE, true);
 	if (!ui.scripted) app.speaker.open();
 
 	ui.set.load();
@@ -530,6 +600,7 @@ int runApp(int argc, char **argv) {
 	while (!WindowShouldClose() && !app.quit) frameStep();
 
 	UnloadFont(app.font);
+	UnloadFont(app.bold);
 	CloseWindow();
 	if (app.report) {
 		static const char *kPhase[] = {"login", "boot", "milestone", "select",

@@ -6,49 +6,42 @@
 <link rel="icon" href="data:,">
 <style>
   :root{
-    --screen:#050b06; --text:#5cc868; --bright:#beffc4;
-    --shell:#ecebe5; --shell-lo:#c9c8c0; --face:#14506b; --face-lo:#0d3c53;
-    --key:#24658a; --key-lo:#123f5a; --cyan:#4cc3cb; --cyan-lo:#2a8a93;
+    --text:#a6f4a0; --bright:#c6ffb8;
     --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;
   }
   *{box-sizing:border-box}
   html,body{margin:0; height:100%; overflow:hidden; font-family:var(--mono)}
-  body{background:radial-gradient(ellipse 90% 80% at 50% 30%,#25432f,#132519 75%,#0d1a12)}
+  body{background:radial-gradient(ellipse 90% 80% at 50% 35%,#173322,#0b1c12 65%,#050d08)}
   .room{height:100vh; height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center}
 
-  /* the monitor: a white shell around a teal face, the glass set in it */
-  .shell{position:relative; z-index:0; flex:none; background:linear-gradient(175deg,#fbfaf6,var(--shell) 40%,var(--shell-lo)); border-radius:20px; padding:3px 3px 0; box-shadow:0 18px 40px -12px rgba(0,0,0,.65)}
-  .face{position:relative; display:flex; align-items:stretch; background:linear-gradient(170deg,var(--face),var(--face-lo)); border-radius:17px; padding:3px}
-  .glass{position:relative; background:var(--screen); border-radius:13px; padding:4px; line-height:0; box-shadow:0 0 0 1px #000,inset 0 0 18px rgba(0,0,0,.8)}
-  .glass::after{content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:2;
-    background:linear-gradient(180deg,rgba(220,255,228,.045),transparent 14%),radial-gradient(ellipse 120% 110% at 50% 50%,transparent 70%,rgba(0,0,0,.28))}
+  /* a phone: the same cream shell, teal bezel and glass, shrunk to a thin frame */
+  .shell{position:relative; z-index:0; flex:none; background:linear-gradient(175deg,#f7efe0,#ddd2bd 45%,#b9ab92); border-radius:24px; padding:3px 3px 0; box-shadow:0 18px 40px -12px rgba(0,0,0,.7),inset 0 1px 1px #fff8ea}
+  .face{background:linear-gradient(170deg,#1a6b82,#0a3a4b); border-radius:21px; padding:3px}
+  .glass{position:relative; background:radial-gradient(ellipse at 50% 45%,#07140a,#020603); border-radius:18px; padding:4px; line-height:0; box-shadow:0 0 0 1px #05090a}
   .screen{position:relative}
-  canvas{display:block; outline:none; background:var(--screen)}
-  .plate{margin:0; text-align:center; font-size:9px; line-height:14px; height:14px; white-space:nowrap; overflow:hidden; color:#3d4a4f}
-  .panel,.camera,.knob,.deck{display:none}
+  /* The game draws light on black; this adds it to the glass behind. */
+  canvas{display:block; outline:none; mix-blend-mode:screen}
+  .off canvas{opacity:0}
+  .plate{margin:0; text-align:center; font-size:9px; line-height:14px; height:14px; white-space:nowrap; overflow:hidden; color:#4a4335}
+  .deck{display:none}
 
-  /* on a desk: side panel, camera, pivot knobs, keyboard */
-  .desk .room{justify-content:flex-start; padding-top:6px}
-  .desk .shell{border-radius:40px; padding:9px 9px 0}
-  .desk .face{border-radius:32px; padding:18px 14px 9px; gap:12px}
-  .desk .glass{border-radius:28px; padding:10px; box-shadow:0 0 0 6px #0a3044,0 0 0 7px #2a6f8e,inset 0 0 40px rgba(0,0,0,.85)}
-  .desk .plate{font-size:11px; line-height:18px; height:18px}
-  .desk .camera{display:block; position:absolute; top:3px; left:50%; width:11px; height:11px; border-radius:50%; background:radial-gradient(circle at 35% 35%,#6c8b9b,#05080a 55%); box-shadow:0 0 0 2px #0a3044}
-  .desk .panel{display:flex; width:72px; flex-direction:column; align-items:center; justify-content:flex-end; gap:22px; padding-bottom:110px}
-  .desk .panel .dial{width:22px; height:22px; border-radius:50%; background:radial-gradient(circle at 38% 32%,#59646a,#0b0e10 62%); box-shadow:0 0 0 3px #0a3044,0 4px 6px rgba(0,0,0,.6)}
-  .desk .panel .led{width:6px; height:6px; border-radius:50%; background:var(--text); box-shadow:0 0 7px var(--text)}
-  .desk .knob{display:block; position:absolute; top:44%; width:16px; height:58px; background:linear-gradient(90deg,#05080a,#2b3438 45%,#07090b); border-radius:6px; z-index:-1}
-  .desk .knob.l{left:-13px} .desk .knob.r{right:-13px}
+  /* a desk: the rendered machine.  --s is its scale; the numbers are pixels of
+     the drawing, from tools/machine.py. */
+  .desk .shell{width:calc(1672px*var(--s)); height:calc(941px*var(--s)); background:url(__MACHINE__) 0 0/100% 100% no-repeat; border-radius:0; padding:0; box-shadow:none}
+  .desk .room.crop{justify-content:flex-start}
+  .desk .face{background:none; padding:0}
+  .desk .glass{position:absolute; left:calc(221px*var(--s)); top:calc(54px*var(--s)); width:calc(1234px*var(--s)); height:calc(578px*var(--s)); padding:0; border-radius:calc(150px*var(--s)); background:radial-gradient(ellipse at 50% 50%,rgba(40,130,55,.17),transparent 70%); box-shadow:none; display:flex; align-items:center; justify-content:center}
+  .desk .plate{position:absolute; left:0; right:0; top:calc(669px*var(--s) - 9px); font-size:11px; line-height:18px; height:18px}
 
-  /* the tray takes whatever height is left, so the desk edge may crop it */
-  .desk .deck{display:block; flex:1; min-height:0; margin-top:6px; position:relative; overflow:hidden; width:100%}
-  .tray{position:absolute; top:0; left:50%; transform:translateX(-50%); background:linear-gradient(180deg,#fbfaf6,var(--shell)); border-radius:18px; padding:8px; box-shadow:0 -2px 14px rgba(0,0,0,.45)}
-  .bed{display:flex; gap:28px; align-items:flex-start; background:linear-gradient(180deg,var(--face),var(--face-lo)); border-radius:12px; padding:9px 22px 30px}
-  .keys{display:flex; flex-direction:column; gap:4px}
-  .keys div{display:flex; gap:4px; justify-content:center}
-  .keys i{display:block; width:27px; height:21px; border-radius:4px; background:var(--key); box-shadow:0 3px 0 var(--key-lo)}
-  .keys i.c{background:var(--cyan); box-shadow:0 3px 0 var(--cyan-lo)}
-  .ball{width:64px; height:64px; margin-top:4px; border-radius:50%; background:radial-gradient(circle at 36% 30%,#8b979c,#1a1f22 35%,#020303 75%); box-shadow:0 0 0 7px #0a3044,0 8px 10px rgba(0,0,0,.5)}
+  /* the LED's glow, and the desk's shadow */
+  .desk .shell::after{content:""; position:absolute; left:calc(1428px*var(--s)); top:calc(505px*var(--s)); width:calc(80px*var(--s)); height:calc(80px*var(--s)); background:radial-gradient(circle,rgba(110,255,60,.38),transparent 60%); mix-blend-mode:screen; pointer-events:none}
+  .off .shell::after{opacity:.35}
+
+  /* Each key is a cut-out of a second render in which its row is down. */
+  .desk .deck{display:block}
+  .deck i{position:absolute; opacity:0; background:url(__KEYS__) no-repeat; transition:opacity 90ms ease-out; pointer-events:none}
+  .deck i.down{opacity:1; transition:none}
+  @media (prefers-reduced-motion:reduce){.deck i{transition:none}}
 
   /* invisible buttons over what the game draws as clickable */
   .hot{position:absolute; z-index:3; padding:0; margin:0; border:0; background:transparent; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:rgba(190,255,196,.18)}
@@ -58,18 +51,17 @@
   .start{
     position:absolute; inset:0; z-index:4; display:flex; flex-direction:column;
     align-items:center; justify-content:center; gap:14px; cursor:pointer; line-height:1.4;
-    background:var(--screen); color:var(--bright); border:0; border-radius:inherit; font-family:inherit; font-size:20px;
+    background:transparent; color:var(--bright); border:0; border-radius:inherit; font-family:inherit; font-size:20px;
   }
   .start small{color:var(--text); font-size:14px}
   .start[hidden]{display:none}
   button:focus-visible{outline:2px solid var(--bright); outline-offset:-3px}
 </style>
 
+<body class="off">
 <main class="room">
   <div class="shell">
-    <span class="knob l" aria-hidden="true"></span><span class="knob r" aria-hidden="true"></span>
     <div class="face">
-      <span class="camera" aria-hidden="true"></span>
       <div class="glass" id="glass">
         <div class="screen">
           <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
@@ -80,15 +72,10 @@
           <small>loading&hellip;</small>
         </button>
       </div>
-      <div class="panel" aria-hidden="true"><span class="dial"></span><span class="led"></span></div>
     </div>
     <p class="plate">Fan project, not affiliated with Codam. No real passwords.</p>
+    <div class="deck" aria-hidden="true"></div>
   </div>
-  <div class="deck" aria-hidden="true"><div class="tray"><div class="bed">
-    <div class="keys" data-rows="cccccccccccc,kkkkkkkkkkkkk,ckkkkkkkkkkkc,cckkkkkkkkkcc,kkccccccckk"></div>
-    <div class="keys" data-rows="ccc,kkk,kkk,ccc"></div>
-    <span class="ball"></span>
-  </div></div></div>
 </main>
 
 <script>
@@ -103,27 +90,84 @@
     }
   };
 
-  [].forEach.call(document.querySelectorAll('.keys'), function (block) {
-    block.dataset.rows.split(',').forEach(function (row) {
-      var d = document.createElement('div');
-      row.split('').forEach(function (k) {
-        var i = document.createElement('i');
-        if (k === 'c') i.className = 'c';
-        d.appendChild(i);
-      });
-      block.appendChild(d);
-    });
-  });
-
   // How much room the machine leaves for the screen: [width, height, on a desk].
-  // The numbers are the shell, face, glass and plate around the canvas.
+  // On a desk the whole machine is shown, unless that would make a line of text
+  // shorter than 14px; then the front of the keyboard runs off the page.
+  var TEXT_W = 1023, TEXT_H = 499, LINE = 19.2;
   function codamRoom() {
     var w = window.innerWidth, h = window.innerHeight;
     var desk = w >= 900 && h >= 500;
     document.body.classList.toggle('desk', desk);
-    return desk ? [w - 184, h - 126, 1] : [w - 20, h - 34, 0];
+    if (!desk) return [w - 20, h - 34, 0];
+    var s = Math.max(Math.min(w / 1672, h / 945), 14.6 / LINE);
+    s = Math.min(s, w / 1250, h / 660);
+    document.body.style.setProperty('--s', s);
+    document.querySelector('.room').classList.toggle('crop', 941 * s > h);
+    return [Math.floor(TEXT_W * s + 0.01), Math.floor(TEXT_H * s + 0.01), 1];
   }
   codamRoom();
+
+  // The keyboard follows the player: a real key holds its picture down, and a
+  // click on the screen taps the key it stands for.
+  var codamKeys = (function () {
+    var map = __KEYMAP__, els = {}, since = {}, held = {};
+    var deck = document.querySelector('.deck'), box = map.box;
+    function px(v) { return 'calc(' + v + 'px*var(--s))'; }
+    Object.keys(map.keys).forEach(function (name) {
+      var k = map.keys[name].slice(), lean = Math.abs(k[5]), el = document.createElement('i');
+      k[0] -= lean; k[2] += 2 * lean;
+      el.dataset.cap = name;
+      el.style.left = px(k[0]); el.style.top = px(k[1]);
+      el.style.width = px(k[2]); el.style.height = px(k[3]);
+      // Keys lean outwards towards the front; so does the cut.
+      var a = 200 * Math.abs(k[5]) / k[2];
+      el.style.clipPath = k[5] > 0 ? 'polygon(' + a + '% 0,100% 0,' + (100 - a) + '% 100%,0 100%)'
+                                   : 'polygon(0 0,' + (100 - a) + '% 0,100% 100%,' + a + '% 100%)';
+      el.style.backgroundSize = px(box[2]) + ' ' + px(2 * box[3]);
+      el.style.backgroundPosition = px(box[0] - k[0]) + ' ' + px(box[1] - k[1] - k[4] * box[3]);
+      deck.appendChild(el);
+      els[name] = el;
+    });
+    var CAPS = {
+      Escape: 'ESC', Esc: 'ESC', Enter: 'ENTER', NumpadEnter: 'ENTER', Space: 'Space', Backspace: 'BACK',
+      Delete: 'DEL', Tab: 'TAB', CapsLock: 'CAPS', ShiftLeft: 'SHIFT', ShiftRight: 'SHIFT2',
+      ControlLeft: 'CTRL', ControlRight: 'CTRL2', AltLeft: 'ALT', AltRight: 'ALT2',
+      Insert: 'INS', Home: 'HOME', PageUp: 'PGUP', PageDown: 'PGDN',
+      ArrowLeft: '<-', ArrowRight: '->', ArrowUp: '^^', ArrowDown: 'vv',
+      Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
+      Comma: ',', Period: '.', Slash: '/'
+    };
+    // The letter that was typed wins over where it sits, for other layouts.
+    function cap(key, code) {
+      var up = key && key.length === 1 ? key.toUpperCase() : '';
+      if (up && els[up]) return up;
+      if (CAPS[code]) return CAPS[code];
+      var m = /^(?:Key|Digit|Numpad)(.)$/.exec(code || '');
+      return m && els[m[1]] ? m[1] : null;
+    }
+    function down(name) { if (els[name]) { since[name] = Date.now(); els[name].classList.add('down'); } }
+    // Even the shortest tap stays down long enough to be seen.
+    function up(name) {
+      if (!els[name]) return;
+      var t = since[name];
+      setTimeout(function () { if (since[name] === t) els[name].classList.remove('down'); },
+                 Math.max(0, t + 120 - Date.now()));
+    }
+    window.addEventListener('keydown', function (e) {
+      if (e.repeat) return;
+      var name = cap(e.key, e.code), id = e.code || e.key;
+      if (name) { held[id] = name; down(name); }
+    }, true);
+    window.addEventListener('keyup', function (e) {
+      var id = e.code || e.key;
+      if (held[id]) { up(held[id]); delete held[id]; }
+    }, true);
+    window.addEventListener('blur', function () {
+      Object.keys(held).forEach(function (id) { up(held[id]); });
+      held = {};
+    });
+    return { tap: function (key) { var n = cap(key, key); if (n) { down(n); up(n); } } };
+  })();
 
   // Sounds are synthesised by the game and played here.  Browsers only allow
   // audio after a gesture, so the context waits for the first one.
@@ -156,6 +200,7 @@
     var s = document.getElementById('start');
     if (s.hidden) return;
     s.hidden = true;
+    document.body.classList.remove('off');
     canvasEl.focus();
   }
   document.getElementById('start').addEventListener('click', powerOn);
@@ -196,9 +241,15 @@
     var sig = JSON.stringify(st.targets) + st.cols + 'x' + st.rows;
     if (sig !== hotSig) {
       hotSig = sig;
-      hotEls.forEach(function (b) { b.remove(); });
+      // A region that is still there keeps its button: replacing it between
+      // press and release would lose the click.
+      var old = hotEls;
       hotEls = st.targets.map(function (t) {
+        var id = t.join() + '/' + st.cols + 'x' + st.rows;
+        for (var i = 0; i < old.length; i++)
+          if (old[i].codamId === id) return old.splice(i, 1)[0];
         var b = document.createElement('button');
+        b.codamId = id;
         b.className = 'hot'; b.tabIndex = -1;
         b.dataset.key = t[0]; b.setAttribute('aria-label', t[0] === '?' ? 'type your login' : t[0]);
         place(b, t, st);
@@ -206,10 +257,16 @@
         b.addEventListener('click', function () {
           if (t[0] === '?') { nameEl.focus(); return; }
           nameEl.blur();
+          codamKeys.tap(t[0]);
           Module._codam_click(CODES[t[0]] || t[0].charCodeAt(0));
         });
-        screen.appendChild(b);
         return b;
+      });
+      old.forEach(function (b) { b.remove(); });
+      // Later regions lie on top, so the order in the page has to match.
+      hotEls.forEach(function (b, i) {
+        var next = hotEls[i - 1] ? hotEls[i - 1].nextSibling : nameEl.nextSibling;
+        if (b !== next) screen.insertBefore(b, next);
       });
     }
     if (st.phase !== 'login') { nameEl.blur(); nameEl.value = nameSent = ''; }

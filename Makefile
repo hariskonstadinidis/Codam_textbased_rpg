@@ -41,13 +41,14 @@ EMFLAGS := -sUSE_GLFW=3 -sASYNCIFY -sALLOW_MEMORY_GROWTH=1 \
 
 web: build/web/codam.html
 
-build/web/codam.js: $(CORE) $(UI) $(HDRS) assets/DejaVuSansMono.ttf Makefile
+build/web/codam.js: $(CORE) $(UI) $(HDRS) assets/DejaVuSansMono.ttf assets/DejaVuSansMono-Bold.ttf Makefile
 	@mkdir -p build/web
 	emcc -std=c++17 -O2 -DPLATFORM_WEB $(filter %.cpp,$^) \
 	  -I$(RAYLIB_WEB_SRC) -L$(RAYLIB_WEB_SRC) -lraylib $(EMFLAGS) \
-	  --embed-file assets/DejaVuSansMono.ttf@font.ttf -o $@
+	  --embed-file assets/DejaVuSansMono.ttf@font.ttf \
+	  --embed-file assets/DejaVuSansMono-Bold.ttf@bold.ttf -o $@
 
-build/web/codam.html: build/web/codam.js web/shell.html
+build/web/codam.html: build/web/codam.js web/shell.html tools/bundle_web.py $(wildcard assets/machine*)
 	python3 tools/bundle_web.py web/shell.html build/web/codam.js $@
 	@echo "open $@ in a browser"
 
@@ -55,4 +56,9 @@ clean:
 	rm -f codam codam-sim
 	rm -rf build
 
-.PHONY: all sim web clean
+# The picture of the machine, only when tools/machine.py changes; see its header.
+BLENDER_PYTHON ?= python3
+machine:
+	$(BLENDER_PYTHON) tools/machine.py assets/machine.webp
+
+.PHONY: all sim web machine clean

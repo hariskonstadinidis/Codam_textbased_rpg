@@ -6,3 +6,4 @@ saves/
 build/
 .claude/worktrees/
 codam-play
+__pycache__/

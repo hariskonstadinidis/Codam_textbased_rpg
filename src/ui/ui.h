@@ -61,7 +61,7 @@ struct Ui {
 	// into the same key press the keyboard would send.
 	std::vector<Target> targets;
 
-	Ui() : grid(108, 32) {}
+	Ui() : grid(92, 26) {}
 
 	bool still() const { return forceStill || set.reducedMotion; }
 	bool narrow() const { return grid.cols() < 60; }
@@ -155,11 +155,19 @@ inline int para(CellGrid &gr, const Rect &r, int y, const std::string &s,
 	return y;
 }
 
+inline std::string upper(std::string s) {
+	for (size_t i = 0; i < s.size(); ++i)
+		if (s[i] >= 'a' && s[i] <= 'z') s[i] = static_cast<char>(s[i] - 32);
+	return s;
+}
+
 // A button: framed, at least three rows so a thumb can hit it.
-inline void button(Ui &ui, const Rect &r, const std::string &label, const char *key,
+inline void button(Ui &ui, const Rect &r, std::string label, const char *key,
                    bool strong = false, bool dead = false) {
 	CellGrid &gr = ui.grid;
 	gr.box(r.x, r.y, r.w, r.h, dead ? CS_GHOST : strong ? CS_BRIGHT : CS_DIM);
+	// Capitals on a wide screen, like the legends on the machine's own keys.
+	if (!ui.narrow()) label = upper(label);
 	const int tw = std::min(CellGrid::visualWidth(label), r.w - 2);
 	gr.textClipped(r.x + (r.w - tw) / 2, r.y + r.h / 2, r.w - 2, label,
 	               dead ? CS_GHOST : strong ? CS_BRIGHT : CS_NORMAL);

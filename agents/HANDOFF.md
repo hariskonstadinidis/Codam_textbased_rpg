@@ -8,9 +8,11 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
   `eval.sh fast` passes there (862,488 setups cleared, balance in band).
 - Interface merged too: green screen inside the terminal machine, OS desktop,
   phone layout, mouse and touch, synthesised sounds.
-- NOT done: `eval.sh full` on the merged result. The browser suite last ran on
-  an older build (98541ef): 13 of 15, the 2 failures being mouse tests that
-  click the old layout.
+- Visual pass done: the machine is a render (`tools/machine.py`, `make machine`)
+  matched to the user's second reference image, the desk grid is 92x26, and the
+  drawn keyboard follows real keys and clicks.
+- `eval.sh full` passes on this build except the manual rows; the browser suite
+  is 16 of 16, mouse runs included (a lost-click bug was behind the 2 failures).
 
 ## Next steps
 1. Verifier: update `tests/web/run.mjs` for the new layout using
@@ -27,7 +29,8 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
 5. User plays Milestone 1. No other milestones before they say go.
 
 ## User decisions
-Green screen, not blue. Everything inside the screen of a retro terminal.
+Look: as close as possible to the second reference image, keycaps included.
+Pressed keys move on the drawn keyboard. Green screen, not blue. Everything inside the screen of a retro terminal.
 Mechanical typing sounds. GitHub Pages, desktop and phone. Commit and push often.
 
 ## Open questions for the user
