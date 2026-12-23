@@ -6,20 +6,23 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
 - Phase 0 done: evaluator (`eval.sh fast|full`), tests, `codam-play`, CI file.
 - Phase 1, round 1 in progress. Merged into `dev`: Verifier, Engine, Content.
   `eval.sh fast` passes there (862,488 setups cleared, balance in band).
-- `agent/interface` is NOT merged or gate-tested. It has the phone, mouse and
-  touch fixes, the OS desktop, phone layout and sounds. The green screen and
-  terminal machine were in progress; look for a `wip:` commit.
-- `eval.sh full` has not been run since the content, engine or interface work.
+- Interface merged too: green screen inside the terminal machine, OS desktop,
+  phone layout, mouse and touch, synthesised sounds.
+- NOT done: `eval.sh full` on the merged result. The browser suite last ran on
+  an older build (98541ef): 13 of 15, the 2 failures being mouse tests that
+  click the old layout.
 
 ## Next steps
-1. Finish the green phosphor screen and the terminal machine (see
-   `interface.md`). Ask the user for the reference photo again; it is not in
-   the repo. Show them desktop and phone screenshots.
-2. Merge `agent/interface` after `eval.sh fast` passes.
-3. Verifier: update `tests/web/run.mjs` for the new layout using
-   `window.codamState.targets`; default Chrome to `--use-angle=swiftshader`;
-   speed up `fast` (about 49s, target 20s); add unit tests for `apply` range
-   checks, `loadSave` reset, `applyRun` outcome, `freshSeed`, `lastEvaluation`.
+1. Verifier: update `tests/web/run.mjs` for the new layout using
+   `window.codamState.targets`, drop the old 104x36 grid assumptions, default
+   Chrome to `--use-angle=swiftshader` (it hangs otherwise on this machine),
+   speed up `fast` (about 49s, target 20s), and add unit tests for `apply`
+   range checks, `loadSave` reset, `applyRun` outcome, `freshSeed` and
+   `lastEvaluation`.
+2. Native `--script` replays do not exit, even with `--frames`; cause unknown.
+   They open a real window, so always run them with a timeout.
+3. Look at settings, readme and blackhole in the green build at both sizes;
+   check phone login typing, landscape phones, and listen to the sounds.
 4. Run `eval.sh full`, then audit rounds until 3 in a row are clean.
 5. User plays Milestone 1. No other milestones before they say go.
 
