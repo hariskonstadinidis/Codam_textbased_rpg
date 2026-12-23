@@ -374,6 +374,22 @@ add('browser', 'desktop-keycaps', DESKTOP, async b => {
     const after = await down();
     if (held !== cap || after) bad.push(`${code}: held '${held}', then '${after}'`);
   }
+  // Every key sounds as it goes down and again as it comes up, however fast.
+  const played = () => b.ev('codamAudio.played');
+  const n0 = await played();
+  for (const k of 'qwertyuiop') { await key('keyDown', k, 'Key' + k.toUpperCase()); await key('keyUp', k, 'Key' + k.toUpperCase()); }
+  await key('keyDown', 'Shift', 'ShiftLeft'); await key('keyUp', 'Shift', 'ShiftLeft'); await sleep(400);
+  const heard = await played() - n0;
+  if (heard !== 22) bad.push(`11 fast keys made ${heard} sounds, not 22`);
+  // A press on a drawn key types it, and holds it down until it is let go.
+  const r = await b.rect(`document.querySelector('.deck i[data-cap=J]')`);
+  await b.ev(`codamKeysSent=[],Module._codam_click=(f=>c=>{codamKeysSent.push(c);f(c)})(Module._codam_click),0`);
+  const at = { x: r.x + r.w / 2, y: r.y + r.h / 3, button: 'left', clickCount: 1 };
+  await b.cmd('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }); await sleep(250);
+  const pressed = await down();
+  await b.cmd('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }); await sleep(250);
+  if (pressed !== 'J' || await down()) bad.push(`drawn J: held '${pressed}', then '${await down()}'`);
+  if (await b.ev('codamKeysSent.join()') !== '106') bad.push('drawn J does not type a j');
   // A click on the screen presses the key it stands for.
   await b.ev(`document.querySelector('.hot[data-key=Enter]').click()`);
   if (await down() !== 'ENTER') bad.push('clicking continue does not press ENTER');
@@ -399,6 +415,19 @@ add('browser', 'desktop-pointer', DESKTOP, async b => {
   if (!(loud > 0)) bad.push('rolling is silent');
   if (to.rolling) bad.push('still rolling after the mouse stopped');
   check('browser', !bad.length, 'pointer and trackball follow the mouse', bad.join('; '));
+});
+
+add('browser', 'desktop-desk', DESKTOP, async b => {
+  await b.load();
+  const names = async () => (await b.hook()).targets.map(t => t.name);
+  const bad = [];
+  await b.key('j'); await b.key('Enter'); await b.key('Enter'); await sleep(1800); await b.key('Enter');
+  if ((await names()).includes('Enter')) bad.push('a run does not open on the bare desktop');
+  await b.key('Enter');                      // opens the mail and nothing more
+  if (await b.phase() !== 'milestone' || !(await names()).includes('Enter')) bad.push('Enter on the desktop does not stop at the mail');
+  await b.key('Enter');
+  if (await b.phase() !== 'select') bad.push('Enter in the mail does not go on to the projects');
+  check('browser', !bad.length, 'desktop opens one thing at a time', bad.join('; '));
 });
 
 // After a reload, does the login screen (or hook) know about an earlier run?

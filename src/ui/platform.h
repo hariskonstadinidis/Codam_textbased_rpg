@@ -31,6 +31,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void codam_click(int c) {
 	gClicks.push_back(c == 10 ? std::string("Enter") : c == 27 ? std::string("Esc")
 	                : c == 32 ? std::string("Space")
 	                : c == 8 ? std::string("Back")
+	                : c == 17 ? std::string("Left") : c == 18 ? std::string("Up")
+	                : c == 19 ? std::string("Right") : c == 20 ? std::string("Down")
 	                : std::string(1, static_cast<char>(c)));
 }
 
@@ -69,13 +71,13 @@ static void platformCanvasSize(float w, float h) {
 	}, static_cast<double>(w), static_cast<double>(h));
 }
 
-static void platformPublish(const char *phase, uint64_t seed, int runs, int day, int volume,
+static void platformPublish(const char *phase, uint64_t seed, int runs, int day, int volume, int typing,
                             const std::vector<Target> &targets, int cols, int rows) {
-	char buf[160];
+	char buf[200];
 	std::snprintf(buf, sizeof(buf),
-	              "{\"phase\":\"%s\",\"seed\":%llu,\"runs\":%d,\"day\":%d,\"volume\":%d,"
+	              "{\"phase\":\"%s\",\"seed\":%llu,\"runs\":%d,\"day\":%d,\"volume\":%d,\"typing\":%d,"
 	              "\"cols\":%d,\"rows\":%d,\"targets\":[",
-	              phase, static_cast<unsigned long long>(seed), runs, day, volume, cols, rows);
+	              phase, static_cast<unsigned long long>(seed), runs, day, volume, typing, cols, rows);
 	std::string json = buf;
 	for (size_t i = 0; i < targets.size(); ++i) {
 		const Target &t = targets[i];
@@ -96,7 +98,7 @@ static bool platformReducedMotion() { return false; }
 static bool platformViewport(int &, int &, float &) { return false; }
 static void platformCanvasSize(float, float) {}
 static bool platformDesktop() { return true; }
-static void platformPublish(const char *, uint64_t, int, int, int,
+static void platformPublish(const char *, uint64_t, int, int, int, int,
                             const std::vector<Target> &, int, int) {}
 #endif
 

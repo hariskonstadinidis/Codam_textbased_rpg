@@ -40,8 +40,8 @@
 
   /* Each key is a cut-out of a second render in which its row is down. */
   .desk .deck{display:block}
-  .deck i{position:absolute; opacity:0; background:url(__KEYS__) no-repeat; transition:opacity 90ms ease-out; pointer-events:none}
-  .deck i.down{opacity:1; transition:none}
+  .deck i{position:absolute; opacity:0; background:url(__KEYS__) no-repeat; transition:opacity 70ms ease-out; cursor:pointer; touch-action:manipulation}
+  .deck i.down{opacity:1; transition-duration:18ms}
   @media (prefers-reduced-motion:reduce){.deck i{transition:none}}
 
   /* invisible buttons over what the game draws as clickable */
@@ -155,14 +155,55 @@
       var m = /^(?:Key|Digit|Numpad)(.)$/.exec(code || '');
       return m && els[m[1]] ? m[1] : null;
     }
-    function down(name) { if (els[name]) { since[name] = Date.now(); els[name].classList.add('down'); } }
+    // Every key has a voice of its own, from where it sits: one of a few
+    // samples, a pitch, and a place between the speakers.
+    var voice = {};
+    Object.keys(map.keys).forEach(function (name, i) {
+      var k = map.keys[name], wide = k[2] > 70 || name === 'ESC';
+      voice[name] = { n: i * 5 + (i >> 3), wide: wide, pan: ((k[0] + k[2] / 2) / 1672 * 2 - 1) * 0.55 };
+    });
+    function sound(name, isDown) {
+      var a = window.codamAudio, v = voice[name], st = window.codamState;
+      if (!a || a.up === undefined || !st || !st.typing) return;
+      var id = isDown ? (name === 'Space' ? a.space : v.wide ? a.enter : v.n % 8)
+                      : (v.wide || name === 'Space' ? a.upWide : a.up + v.n % 4);
+      a.play(id, 1 + (v.n % 7 - 3) * 0.012 + (Math.random() - 0.5) * 0.03,
+             st.typing / 4 * (0.88 + Math.random() * 0.2), v.pan);
+    }
+    var lastDown = 0;
+    function down(name) {
+      if (!els[name]) return;
+      since[name] = lastDown = Date.now();
+      els[name].classList.add('down');
+      sound(name, true);
+    }
     // Even the shortest tap stays down long enough to be seen.
     function up(name) {
       if (!els[name]) return;
       var t = since[name];
-      setTimeout(function () { if (since[name] === t) els[name].classList.remove('down'); },
-                 Math.max(0, t + 120 - Date.now()));
+      setTimeout(function () {
+        if (since[name] !== t || !els[name].classList.contains('down')) return;
+        els[name].classList.remove('down');
+        sound(name, false);
+      }, Math.max(0, t + 90 - Date.now()));
     }
+    // The drawn keys can be pressed too.
+    var SENDS = { ENTER: 10, ESC: 27, Space: 32, BACK: 8, DEL: 8, '<-': 17, '^^': 18, '->': 19, 'vv': 20 };
+    var finger = null;
+    Object.keys(els).forEach(function (name) {
+      els[name].addEventListener('mousedown', function (e) { e.preventDefault(); }); // the game keeps the focus
+      els[name].addEventListener('pointerdown', function (e) {
+        if (e.button || document.body.classList.contains('off')) return;
+        if (finger) up(finger);
+        finger = name;
+        down(name);
+        var c = SENDS[name] || (name.length === 1 ? name.toLowerCase().charCodeAt(0) : 0);
+        if (c) Module._codam_click(c);
+      });
+    });
+    ['pointerup', 'pointercancel'].forEach(function (t) {
+      window.addEventListener(t, function () { if (finger) up(finger); finger = null; });
+    });
     window.addEventListener('keydown', function (e) {
       if (e.repeat) return;
       var name = cap(e.key, e.code), id = e.code || e.key;
@@ -176,7 +217,11 @@
       Object.keys(held).forEach(function (id) { up(held[id]); });
       held = {};
     });
-    return { tap: function (key) { var n = cap(key, key); if (n) { down(n); up(n); } } };
+    return {
+      tap: function (key) { var n = cap(key, key); if (n) { down(n); up(n); } },
+      // Letters from a phone's keyboard may come without a key press.
+      typed: function (ch) { if (Date.now() - lastDown > 60) this.tap(ch === ' ' ? 'Space' : ch); }
+    };
   })();
 
   // Sounds are synthesised by the game and played here.  Browsers only allow
@@ -192,7 +237,7 @@
     return {
       played: 0,
       load: function (id, samples, rate) { raw[id] = { samples: samples, rate: rate }; },
-      play: function (id, pitch, gain) {
+      play: function (id, pitch, gain, pan) {
         if (!ctx || ctx.state !== 'running' || !raw[id]) return;
         if (!bufs[id]) {
           bufs[id] = ctx.createBuffer(1, raw[id].samples.length, raw[id].rate);
@@ -200,7 +245,12 @@
         }
         var src = ctx.createBufferSource(), vol = ctx.createGain();
         src.buffer = bufs[id]; src.playbackRate.value = pitch; vol.gain.value = gain;
-        src.connect(vol); vol.connect(ctx.destination); src.start();
+        src.connect(vol);
+        if (pan && ctx.createStereoPanner) {
+          var side = ctx.createStereoPanner();
+          side.pan.value = pan; vol.connect(side); side.connect(ctx.destination);
+        } else vol.connect(ctx.destination);
+        src.start();
         this.played++;
       },
       // The trackball: one loop, louder and brighter the faster it turns.
@@ -336,6 +386,8 @@
     var v = nameEl.value.replace(/[^\x20-\x7e]/g, ''), i = 0;
     while (i < v.length && i < nameSent.length && v[i] === nameSent[i]) i++;
     for (var k = i; k < nameSent.length; k++) Module._codam_click(8);
+    if (v.length > i) codamKeys.typed(v[v.length - 1]);
+    else if (v.length < nameSent.length) codamKeys.typed('Backspace');
     for (; i < v.length; i++) Module._codam_click(v.charCodeAt(i));
     nameSent = v;
   });

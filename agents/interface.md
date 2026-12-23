@@ -40,6 +40,9 @@ research before starting.
   the faster it goes (`SND_ROLL`, UI volume, mute). Off the glass the arrow waits
   at the edge and the system cursor shows. Mouse only, never touch.
 - The drawn keyboard follows the player: held keys stay down, clicks tap a key.
+  The drawn keys can be pressed with the mouse too. The page itself sounds every
+  press and every release (`down` and `up` in `sound.h`), unthrottled, each key
+  with its own pitch and place; the game only sounds text that types itself.
 - Everything in the game is inside the glass: login, desktop, windows, taskbar.
 - Desktop screen (fourth user reference, replaces the tabs and side panel): menu
   bar, two columns of icons, status line with level, XP and days left; a run

@@ -304,6 +304,10 @@ static Keys keysFor(const std::string &name) {
 	else if (name == "Esc")   k.escape = true;
 	else if (name == "Space") k.space = true;
 	else if (name == "Back")  k.backspace = true;
+	else if (name == "Left")  k.left = true;
+	else if (name == "Right") k.right = true;
+	else if (name == "Up")    k.up = true;
+	else if (name == "Down")  k.down = true;
 	else k.chars = name;
 	return k;
 }
@@ -397,7 +401,10 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 		else if (k.down && ui.icon + 2 < APP_TOTAL)     ui.icon += 2;
 		else if (k.left && ui.icon % 2)                 --ui.icon;
 		else if (k.right && !(ui.icon % 2) && ui.icon + 1 < APP_TOTAL) ++ui.icon;
-		else if (k.enter) openApp(ui, kApps[ui.icon].app);
+		else if (k.enter) {
+			openApp(ui, kApps[ui.icon].app);
+			return true; // opening it is all this press does
+		}
 	} else if (k.escape && ui.app != APP_NONE) {
 		ui.app = behind(ui);
 		return true;
@@ -596,7 +603,7 @@ static void press(AppRuntime &A, const Keys &k) {
 	}
 	if (k.enter)      A.speaker.key(ui.set, SND_ENTER);
 	else if (k.space || k.chars == " ") A.speaker.key(ui.set, SND_SPACE);
-	else              A.speaker.type(ui.set, A.clock);
+	else              A.speaker.key(ui.set, SND_KEY);
 }
 
 // What the page (and the browser tests) may know about the game.
@@ -604,7 +611,7 @@ static void publish(Ui &ui) {
 	static const char *kPhase[] = {"login", "boot", "milestone", "select",
 	                               "encounter", "upgrade", "summary", "blackhole"};
 	platformPublish(kPhase[ui.game.phase()], ui.seed, ui.rec.runs, ui.game.day(),
-	                ui.set.muted ? 0 : ui.set.uiVolume,
+	                ui.set.muted ? 0 : ui.set.uiVolume, ui.set.muted ? 0 : ui.set.typingVolume,
 	                ui.targets, ui.grid.cols(), ui.grid.rows());
 }
 

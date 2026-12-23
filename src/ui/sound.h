@@ -23,9 +23,11 @@ enum SoundId {
 	SND_KEY = 0,       // SND_KEY .. SND_KEY + KEY_VARIANTS - 1
 	SND_SPACE = 8, SND_ENTER, SND_OPEN, SND_PASS, SND_ERROR, SND_DOOM,
 	SND_ROLL, // the trackball: a loop, played by the page while the mouse moves
+	SND_UP,            // SND_UP .. SND_UP + UP_VARIANTS - 1, then the wide keys'
+	SND_UP_WIDE = SND_UP + 4,
 	SND_COUNT
 };
-static const int KEY_VARIANTS = 8;
+static const int KEY_VARIANTS = 8, UP_VARIANTS = 4;
 static const int SOUND_RATE = 22050;
 
 struct Synth {
@@ -35,21 +37,47 @@ struct Synth {
 		return static_cast<float>(noise & 0xFFFF) / 32767.5f - 1.0f;
 	}
 
-	// A keystroke: a sharp high-passed click, the thock of the keycap bottoming
-	// out, and a quieter click as it comes back up.
-	std::vector<float> key(float thock, float click, float length, float release) {
-		std::vector<float> s(static_cast<size_t>(length * SOUND_RATE));
+	// A mechanical switch.  Going down: the click of the leaf, then the cap
+	// hitting the plate, which rings in a few short modes, and a trace of the
+	// spring.  `size` is 1 for a letter and more for the wide keys, whose
+	// stabiliser lands a moment after them.
+	std::vector<float> down(float tone, float size) {
+		std::vector<float> s(static_cast<size_t>((0.085f + 0.03f * size) * SOUND_RATE));
+		const float hit = 0.007f + 0.001f * rnd(), second = hit + 0.011f;
 		float last = 0.0f, low = 0.0f;
+		const auto mode = [](float t, float hz, float decay) {
+			return t < 0 ? 0.0f : std::sin(6.2831853f * hz * t) * std::exp(-t / decay);
+		};
+		const auto burst = [](float t, float decay) { return t < 0 ? 0.0f : std::exp(-t / decay); };
+		for (size_t i = 0; i < s.size(); ++i) {
+			const float t = static_cast<float>(i) / SOUND_RATE, n = rnd(), h = t - hit;
+			const float high = n - last;
+			last = n;
+			low += 0.35f * (n - low);
+			float v = high * burst(t, 0.0007f) * 0.30f + mode(t, 3100.0f * tone, 0.0018f) * 0.16f
+			        + low * burst(h, 0.0030f) * 0.75f
+			        + mode(h, 205.0f * tone / size, 0.016f * size) * 0.62f
+			        + mode(h, 610.0f * tone / size, 0.0085f) * 0.30f
+			        + mode(h, 1240.0f * tone, 0.0042f) * 0.20f
+			        + mode(h, 2350.0f * tone, 0.022f) * 0.018f;
+			if (size > 1.0f) v += low * burst(t - second, 0.0028f) * 0.38f +
+			                      mode(t - second, 830.0f * tone, 0.006f) * 0.13f;
+			s[i] = v * 0.62f * std::min(1.0f, (s.size() - i) / 200.0f);
+		}
+		return s;
+	}
+
+	// Coming back up: lighter, higher, and over sooner.
+	std::vector<float> up(float tone, float size) {
+		std::vector<float> s(static_cast<size_t>(0.045f * SOUND_RATE));
+		float low = 0.0f;
 		for (size_t i = 0; i < s.size(); ++i) {
 			const float t = static_cast<float>(i) / SOUND_RATE;
-			const float n = rnd();
-			low += click * (n - low);
-			const float hiss = low - last * 0.6f;
-			last = low;
-			float v = hiss * std::exp(-t / 0.0028f) * 0.9f
-			        + std::sin(6.2831853f * thock * t) * std::exp(-t / 0.011f) * 0.55f;
-			if (t > release) v += hiss * std::exp(-(t - release) / 0.0022f) * 0.3f;
-			s[i] = v * 0.6f;
+			low += 0.55f * (rnd() - low);
+			s[i] = (low * std::exp(-t / 0.0017f) * 0.55f +
+			        std::sin(6.2831853f * 470.0f * tone / size * t) * std::exp(-t / 0.0075f) * 0.26f +
+			        std::sin(6.2831853f * 1720.0f * tone * t) * std::exp(-t / 0.0035f) * 0.18f)
+			       * 0.5f * std::min(1.0f, (s.size() - i) / 100.0f);
 		}
 		return s;
 	}
@@ -109,10 +137,11 @@ struct Synth {
 		static const float kPass[] = {523.0f, 659.0f, 784.0f, 1047.0f};
 		static const float kErr[]  = {196.0f, 147.0f};
 		if (id < SND_SPACE)
-			return key(170.0f + 14.0f * id, 0.55f + 0.04f * ((id * 3) % 8),
-			           0.050f, 0.028f + 0.002f * ((id * 5) % 7));
-		if (id == SND_SPACE) return key(105.0f, 0.40f, 0.075f, 0.045f);
-		if (id == SND_ENTER) return key(130.0f, 0.50f, 0.085f, 0.050f);
+			return down(0.90f + 0.03f * ((id * 3) % 8), 1.0f);
+		if (id == SND_SPACE) return down(0.88f, 1.55f);
+		if (id == SND_ENTER) return down(1.0f, 1.3f);
+		if (id == SND_UP_WIDE) return up(0.95f, 1.3f);
+		if (id >= SND_UP)    return up(0.92f + 0.05f * (id - SND_UP), 1.0f);
 		if (id == SND_OPEN)  return notes(kOpen, 2, 0.05f, 0.15f);
 		if (id == SND_PASS)  return notes(kPass, 4, 0.11f, 0.10f);
 		if (id == SND_ERROR) return notes(kErr, 2, 0.14f, 0.55f);
@@ -140,26 +169,40 @@ public:
 #endif
 		}
 #if defined(PLATFORM_WEB)
-		EM_ASM({ window.codamAudio.rollId = $0; }, SND_ROLL);
+		EM_ASM({
+			var a = window.codamAudio;
+			a.rollId = $0; a.space = $1; a.enter = $2; a.up = $3; a.upWide = $4;
+		}, SND_ROLL, SND_SPACE, SND_ENTER, SND_UP, SND_UP_WIDE);
 #endif
 		ready_ = true;
 	}
 
-	// A key going down somewhere: never the same sample twice running, and at
-	// most ~14 a second when text is typing itself.
+	// Text typing itself: never the same sample twice running, at most ~14 a
+	// second, and further away than the player's own keys.
 	void type(const Settings &set, float now) {
 		if (now - lastTyped_ < 0.072f) return;
 		lastTyped_ = now;
-		pick_ = (pick_ + 1 + static_cast<int>(synth_.rnd() * 3.0f + 3.0f)) % KEY_VARIANTS;
-		play(SND_KEY + pick_, set, set.typingVolume, 1.0f + synth_.rnd() * 0.05f);
+		play(next(), set, set.typingVolume, 1.0f + synth_.rnd() * 0.05f, 0.5f);
 	}
-	void key(const Settings &set, int id) { play(id, set, set.typingVolume, 1.0f); }
+	// A key the player pressed.  The page sounds these itself, as they go down
+	// and as they come up, for every key and without waiting for a frame.
+	void key(const Settings &set, int id) {
+#if !defined(PLATFORM_WEB)
+		play(id == SND_KEY ? next() : id, set, set.typingVolume, 1.0f + synth_.rnd() * 0.03f);
+#else
+		(void)set; (void)id;
+#endif
+	}
 	void ui(const Settings &set, int id)  { play(id, set, set.uiVolume, 1.0f); }
 
 private:
-	void play(int id, const Settings &set, int volume, float pitch) {
+	int next() {
+		pick_ = (pick_ + 1 + static_cast<int>(synth_.rnd() * 3.0f + 3.0f)) % KEY_VARIANTS;
+		return SND_KEY + pick_;
+	}
+	void play(int id, const Settings &set, int volume, float pitch, float level = 1.0f) {
 		if (!ready_ || set.muted || volume <= 0) return;
-		const float gain = volume / 4.0f;
+		const float gain = level * volume / 4.0f;
 #if defined(PLATFORM_WEB)
 		EM_ASM({ window.codamAudio.play($0, $1, $2); }, id,
 		       static_cast<double>(pitch), static_cast<double>(gain));
