@@ -1,160 +1,103 @@
 <!DOCTYPE html>
+<html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Codam Milestone 1</title>
 <link rel="icon" href="data:,">
 <style>
   :root{
-    --void:#04070a; --case:#0d1210; --case-hi:#18211d;
-    --phosphor:#5cc868; --phosphor-hi:#beffc4; --ghost:#2e5636;
-    --amber:#ffb030;
-    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --void:#03080f; --screen:#06121f; --text:#d6f4ff; --dim:#7fa9bf; --accent:#5fd4f0;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;
   }
   *{box-sizing:border-box}
-  body{
-    margin:0; background:var(--void); color:var(--phosphor);
-    font-family:var(--mono); font-size:14px; line-height:1.6;
-    display:flex; flex-direction:column; align-items:center;
-    gap:16px; padding:12px 8px 40px;
-    background-image:radial-gradient(ellipse 80% 60% at 50% 0%,#0a1410 0%,var(--void) 70%);
-  }
-  header{text-align:center; display:flex; flex-direction:column; gap:8px; max-width:60ch}
-  h1{
-    font-size:clamp(20px,4vw,30px); font-weight:700; margin:0; color:var(--phosphor-hi);
-    letter-spacing:.14em; text-transform:uppercase; text-wrap:balance;
-  }
-  .tag{color:var(--ghost); font-size:13px; text-wrap:balance}
-  .tag em{color:var(--phosphor); font-style:normal}
+  html,body{margin:0; height:100%; overflow:hidden; background:var(--void); color:var(--dim); font-family:var(--mono)}
+  .machine{height:100vh; height:100dvh; display:flex; flex-direction:column; padding:8px; gap:6px}
+  /* the room the game may use; the game sizes its grid to fit inside */
+  .glass{flex:1; min-height:0; position:relative; display:flex; align-items:center; justify-content:center; background:var(--screen)}
+  .screen{position:relative; line-height:0; flex:none}
+  canvas{display:block; outline:none; background:var(--screen)}
+  .plate{flex:none; margin:0; text-align:center; font-size:11px; line-height:1.4}
 
-  /* the monitor */
-  .case{
-    width:100%; max-width:min(1320px, calc((100vh - 150px) * 1188 / 704 + 34px)); background:var(--case);
-    border:1px solid var(--case-hi); border-radius:14px;
-    padding:16px 16px 0; box-shadow:0 40px 90px -30px #000, 0 0 0 1px #000 inset;
-    display:flex; flex-direction:column;
-  }
-  .screen{position:relative; border-radius:6px; overflow:hidden; background:#06121f; line-height:0}
-  canvas{
-    display:block!important; width:100%!important; height:auto!important;
-    aspect-ratio:1188/704; background:#06121f; outline:none;
-  }
-  /* CRT treatment continued past the canvas edge */
-  .screen::after{
-    content:""; position:absolute; inset:0; pointer-events:none;
-    background:
-      repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px),
-      radial-gradient(ellipse 92% 88% at 50% 50%,transparent 55%,rgba(0,0,0,.55) 100%);
-  }
-  .chin{display:flex; align-items:center; gap:10px; padding:11px 4px 13px; color:var(--ghost); font-size:11px; letter-spacing:.16em; text-transform:uppercase}
-  .led{width:7px; height:7px; border-radius:50%; background:var(--phosphor); box-shadow:0 0 8px var(--phosphor); animation:pulse 3.4s ease-in-out infinite}
-  @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
-  .chin .right{margin-left:auto}
-
-  /* start overlay */
-  .start{
-    position:absolute; inset:0; z-index:2; display:flex; flex-direction:column;
-    align-items:center; justify-content:center; gap:10px; cursor:pointer;
-    background:rgba(4,8,5,.86); color:var(--phosphor-hi); line-height:1.6;
-    letter-spacing:.1em; text-transform:uppercase; font-size:13px; border:0; font-family:inherit;
-  }
-  .start small{text-transform:none; letter-spacing:0; color:var(--ghost); font-size:12px}
-  .start[hidden]{display:none}
   /* invisible buttons over what the game draws as clickable */
-  .hot{position:absolute; z-index:1; padding:0; margin:0; border:0; background:transparent; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:rgba(190,255,196,.12)}
-  .hot:hover{background:rgba(190,255,196,.06)}
+  .hot{position:absolute; z-index:1; padding:0; margin:0; border:0; background:transparent; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:rgba(95,212,240,.18)}
+  .hot:hover{background:rgba(95,212,240,.07)}
+  #name{position:absolute; left:0; top:0; width:1px; height:1px; opacity:0; border:0; padding:0; font-size:16px}
 
-  /* controls */
-  .legend{display:flex; flex-wrap:wrap; gap:10px 22px; justify-content:center; max-width:1000px; color:var(--ghost); font-size:12.5px}
-  .legend span{display:flex; align-items:center; gap:7px}
-  kbd{
-    font-family:inherit; font-size:11px; font-weight:500; color:var(--phosphor-hi);
-    background:var(--case-hi); border:1px solid #24312b; border-bottom-width:2px;
-    border-radius:4px; padding:2px 7px; letter-spacing:.04em;
+  .start{
+    position:absolute; inset:0; z-index:3; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:14px; cursor:pointer;
+    background:var(--screen); color:var(--text); border:0; font-family:inherit; font-size:20px;
   }
-  .pad{display:none; flex-wrap:wrap; gap:8px; justify-content:center; max-width:640px}
-  .pad button{
-    font-family:inherit; font-size:12px; font-weight:500; color:var(--phosphor-hi);
-    background:var(--case); border:1px solid #24312b; border-radius:6px;
-    padding:11px 15px; cursor:pointer; min-width:52px;
-  }
-  .pad button:active{background:var(--case-hi)}
-  @media (pointer:coarse){ .pad{display:flex} }
-
-  .note{max-width:66ch; color:var(--ghost); font-size:12.5px; text-align:center}
-  .note b{color:var(--phosphor); font-weight:500}
-  .note .amber{color:var(--amber)}
-  a{color:var(--phosphor)}
-  :focus-visible{outline:2px solid var(--phosphor); outline-offset:3px}
-  @media (prefers-reduced-motion:reduce){ .led{animation:none} }
+  .start small{color:var(--dim); font-size:14px}
+  .start[hidden]{display:none}
+  button:focus-visible{outline:2px solid var(--accent); outline-offset:-3px}
 </style>
 
-<header>
-  <h1>Codam Milestone 1</h1>
-  <p class="tag">You fight your projects with debugging commands, and <em>your deadline is your health bar</em>.</p>
-</header>
-
-<div class="case">
-  <div class="screen">
-    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<main class="machine">
+  <div class="glass" id="glass">
+    <div class="screen">
+      <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+      <input id="name" aria-label="intra login" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="24" tabindex="-1">
+    </div>
     <button class="start" id="start">
-      Click to boot
-      <small>Loading the terminal&hellip;</small>
+      <span>&#9211; Press to power on</span>
+      <small>loading&hellip;</small>
     </button>
   </div>
-  <div class="chin">
-    <span class="led" aria-hidden="true"></span>
-    <span>codam&nbsp;crt&nbsp;/&nbsp;milestone&nbsp;1</span>
-    <span class="right">fan project</span>
-  </div>
-</div>
-
-<p class="note">A fan project, not affiliated with Codam. Do not type a real password.</p>
-
-<div class="legend">
-  <span><kbd>type</kbd> your intra login, then <kbd>Enter</kbd></span>
-  <span><kbd>1</kbd><kbd>2</kbd> aim at a bug</span>
-  <span><kbd>V</kbd> valgrind</span>
-  <span><kbd>G</kbd> gdb</span>
-  <span><kbd>S</kbd> strace</span>
-  <span><kbd>E</kbd> evaluate</span>
-  <span><kbd>Space</kbd> skip typing</span>
-  <span><kbd>M</kbd> reduce motion</span>
-  <span><kbd>R</kbd> run again</span>
-</div>
-
-<div class="pad" id="pad"></div>
-
-<p class="note">
-  Every project hides two bugs and shows you the symptoms. Read them, run the command
-  that finds that kind of bug, pass the evaluation. Every command costs one day &mdash;
-  miss the deadline and you get <b class="amber">BLACKHOLED</b>, with your own login on
-  the screen. <b>You don't need to know what valgrind is:</b> symptoms are written in the
-  same everyday words as the buttons, and a command that finds nothing tells you what it
-  ruled out.
-</p>
+  <p class="plate">A fan project, not affiliated with Codam. Do not type a real password.</p>
+</main>
 
 <script>
   var canvasEl = document.getElementById('canvas');
+  var nameEl = document.getElementById('name');
   var Module = {
     canvas: canvasEl,
     print: function (t) { console.log(t); },
     printErr: function (t) { console.warn(t); },
     onRuntimeInitialized: function () {
-      var s = document.getElementById('start');
-      s.firstChild.nodeValue = 'Click to boot';
-      s.querySelector('small').textContent = 'Then type a name and press Enter.';
+      document.querySelector('#start small').textContent = 'then type a name and press Enter';
     }
   };
 
-  document.getElementById('start').addEventListener('click', function () {
-    this.hidden = true;
+  function powerOn() {
+    var s = document.getElementById('start');
+    if (s.hidden) return;
+    s.hidden = true;
     canvasEl.focus();
+  }
+  document.getElementById('start').addEventListener('click', powerOn);
+
+  // Registered before the game's own key handlers, so it runs first: typing in
+  // the hidden name field must not also reach the game.
+  ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      if (e.target !== nameEl) return;
+      e.stopImmediatePropagation();
+      if (type === 'keydown' && e.key === 'Enter') { nameEl.blur(); Module._codam_click(10); }
+    }, true);
   });
-  canvasEl.addEventListener('mousedown', function () { canvasEl.focus(); });
+  var nameSent = '';
+  nameEl.addEventListener('input', function () {
+    var v = nameEl.value.replace(/[^\x20-\x7e]/g, ''), i = 0;
+    while (i < v.length && i < nameSent.length && v[i] === nameSent[i]) i++;
+    for (var k = i; k < nameSent.length; k++) Module._codam_click(8);
+    for (; i < v.length; i++) Module._codam_click(v.charCodeAt(i));
+    nameSent = v;
+  });
+
+  // Keep the page still while the game owns the keyboard.
+  window.addEventListener('keydown', function (e) {
+    if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) >= 0) e.preventDefault();
+  }, { passive: false });
 
   // The game publishes its state and clickable regions (in grid cells); the
   // regions become real buttons, so mouse, touch and screen readers get them.
   var hotEls = [], hotSig = '';
+  var CODES = { Enter: 10, Esc: 27, Space: 32 };
+  function place(el, t, st) {
+    el.style.left = 100 * t[1] / st.cols + '%'; el.style.top = 100 * t[2] / st.rows + '%';
+    el.style.width = 100 * t[3] / st.cols + '%'; el.style.height = 100 * t[4] / st.rows + '%';
+  }
   window.codamPublish = function (st) {
     var screen = canvasEl.parentNode;
     var sig = JSON.stringify(st.targets) + st.cols + 'x' + st.rows;
@@ -164,17 +107,19 @@
       hotEls = st.targets.map(function (t) {
         var b = document.createElement('button');
         b.className = 'hot'; b.tabIndex = -1;
-        b.dataset.key = t[0]; b.setAttribute('aria-label', t[0]);
-        b.style.left = 100 * t[1] / st.cols + '%'; b.style.top = 100 * t[2] / st.rows + '%';
-        b.style.width = 100 * t[3] / st.cols + '%'; b.style.height = 100 * t[4] / st.rows + '%';
+        b.dataset.key = t[0]; b.setAttribute('aria-label', t[0] === '?' ? 'type your login' : t[0]);
+        place(b, t, st);
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
         b.addEventListener('click', function () {
-          Module._codam_click({ Enter: 10, Esc: 27, Space: 32 }[t[0]] || t[0].charCodeAt(0));
+          if (t[0] === '?') { nameEl.focus(); return; }
+          nameEl.blur();
+          Module._codam_click(CODES[t[0]] || t[0].charCodeAt(0));
         });
         screen.appendChild(b);
         return b;
       });
     }
+    if (st.phase !== 'login') { nameEl.blur(); nameEl.value = nameSent = ''; }
     var box = canvasEl.getBoundingClientRect();
     st.targets = st.targets.map(function (t) {
       return { name: t[0], x: box.left + box.width * t[1] / st.cols, y: box.top + box.height * t[2] / st.rows,
@@ -182,50 +127,5 @@
     });
     window.codamState = st;
   };
-
-  // Keep the page still while the game owns the keyboard.
-  window.addEventListener('keydown', function (e) {
-    if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.key) >= 0) {
-      e.preventDefault();
-    }
-  }, { passive: false });
-
-  // Touch controls: hold each key long enough for a frame to see it.
-  var PAD = [['1','1'],['2','2'],['3','3'],['V','v'],['G','g'],['S','s'],['E','e'],
-             ['Enter','Enter'],['Space',' '],['R','r']];
-  var pad = document.getElementById('pad');
-  PAD.forEach(function (p) {
-    var b = document.createElement('button');
-    b.textContent = p[0];
-    b.addEventListener('click', function () { tapKey(p[1]); });
-    pad.appendChild(b);
-  });
-
-  function tapKey(key) {
-    canvasEl.focus();
-    var code, keyCode;
-    if (key === 'Enter')      { code = 'Enter';  keyCode = 13; }
-    else if (key === ' ')     { code = 'Space';  keyCode = 32; }
-    else if (key >= '0' && key <= '9') { code = 'Digit' + key; keyCode = key.charCodeAt(0); }
-    else                      { code = 'Key' + key.toUpperCase(); keyCode = key.toUpperCase().charCodeAt(0); }
-    var opts = { key: key, code: code, keyCode: keyCode, which: keyCode,
-                 charCode: 0, bubbles: true, cancelable: true };
-    [document, canvasEl].forEach(function (t) {
-      t.dispatchEvent(new KeyboardEvent('keydown', opts));
-    });
-    if (key !== 'Enter') {
-      var c = key.charCodeAt(0);
-      var ko = { key: key, code: code, keyCode: c, which: c, charCode: c,
-                 bubbles: true, cancelable: true };
-      [document, canvasEl].forEach(function (t) {
-        t.dispatchEvent(new KeyboardEvent('keypress', ko));
-      });
-    }
-    setTimeout(function () {
-      [document, canvasEl].forEach(function (t) {
-        t.dispatchEvent(new KeyboardEvent('keyup', opts));
-      });
-    }, 130);
-  }
 </script>
 <script>/*__GAME_JS__*/</script>

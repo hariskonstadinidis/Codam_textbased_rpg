@@ -18,12 +18,15 @@ inline int drawDeadline(Ui &ui, const Rect &r, int y) {
 	const Game &g = ui.game;
 	const bool panic = g.daysLeft() <= 2;
 	const CellStyle st = panic ? CS_ACCENT : CS_DIM;
-	int x = gr.text(r.x, y, panic ? "!! DEADLINE " : "DEADLINE ", st);
+	const bool slim = ui.narrow();
+	int x = gr.text(r.x, y, slim ? (panic ? "!! DAY " : "DAY ")
+	                             : (panic ? "!! DEADLINE " : "DEADLINE "), st);
 	const int barW = std::min(g.deadline(), 16);
 	const int filled = std::min(barW, g.day() * barW / std::max(1, g.deadline()));
 	gr.bar(x, y, barW, filled, panic ? CS_ACCENT : CS_NORMAL, CS_GHOST);
 	x += barW + 1;
-	gr.text(x, y, fmt("day %d/%d", std::min(g.day() + 1, g.deadline()), g.deadline()),
+	gr.text(x, y, fmt(slim ? "%d/%d" : "day %d/%d", std::min(g.day() + 1, g.deadline()),
+	                  g.deadline()),
 	        panic ? CS_ACCENT : CS_BRIGHT);
 	const int left = static_cast<int>(g.projectsRemaining().size());
 	const std::string rest = fmt(ui.narrow() ? "%d left" : left == 1 ? "%d project left"
@@ -173,35 +176,37 @@ inline void drawBoot(Ui &ui) {
 // reopened from the taskbar.
 inline void drawMail(Ui &ui, bool briefing) {
 	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), "mail", "1 message");
-	int y = r.y + 1;
-	y = para(gr, r, y, "From: pace system", CS_DIM);
+	const Rect win = window(ui, windowRect(ui), "mail", "1 message");
+	// The button owns the bottom rows; a short screen gets less air, not overlap.
+	const Rect r{win.x, win.y, win.w, win.h - 3};
+	const bool tight = r.h < 30;
+	const int gap = tight ? 0 : 1;
+	int y = r.y + gap;
+	if (!tight) y = para(gr, r, y, "From: pace system", CS_DIM);
 	y = para(gr, r, y, "Subject: Milestone 1", CS_BRIGHT);
 	gr.hline(r.x, y, textWidth(r.w), GL_H, CS_GHOST);
-	y += 2;
+	y += 1 + gap;
 	y = para(gr, r, y, "Three projects. One deadline. You pick the order.", CS_BRIGHT);
-	y = para(gr, r, y + 1, "Every project hides two bugs and shows you the symptoms. "
-	                       "Read them, then run the command that finds that kind of bug.",
+	y = para(gr, r, y + gap, "Every project hides two bugs and shows you the symptoms. "
+	                         "Read them, then run the command that finds that kind of bug.",
 	         CS_NORMAL);
 	y = para(gr, r, y, "Every command costs one day. So does a failed evaluation.", CS_NORMAL);
-	y = para(gr, r, y + 1, fmt("You have %d days. Clear all three or you blackhole.",
-	                           ui.game.deadline()), CS_ACCENT);
+	y = para(gr, r, y + gap, fmt("You have %d days. Clear all three or you blackhole.",
+	                             ui.game.deadline()), CS_ACCENT);
 	const int sk = ui.game.startingSkill();
-	y = para(gr, r, y + 1, "You survived the Piscine, so one skill is already sharp:", CS_DIM);
-	y = para(gr, r, y, std::string(categoryTag(sk)) + " " + categoryGlyph(sk) + " " +
-	                   categoryName(sk) + " at Lv2. " + toolCommand(sk) +
-	                   " kills one of those in a single day.", CS_BRIGHT);
+	y = para(gr, r, y + gap, std::string("Your Piscine skill: ") + categoryTag(sk) + " " +
+	         categoryGlyph(sk) + " " + categoryName(sk) + " at Lv2. " + toolCommand(sk) +
+	         " kills one of those in a single day.", CS_BRIGHT);
 	if (ui.rec.runs > 0) {
-		y = para(gr, r, y + 1, fmt("Runs: %d.  Cleared: %d.  Blackholed: %d.",
-		                           ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
+		y = para(gr, r, y + gap, fmt("Runs: %d.  Cleared: %d.  Blackholed: %d.",
+		                             ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
 		if (ui.rec.bestScore > 0)
 			y = para(gr, r, y, fmt("Personal best: day %d.  Best grade: %d.",
 			                       ui.rec.bestScore, ui.rec.bestGrade), CS_DIM);
 	}
-	const int by = std::min(y + 1, r.y + r.h - 3);
-	const int bw = std::min(r.w, 36);
-	if (briefing) button(ui, Rect{r.x, by, bw, 3}, "[enter] open intra", "Enter", true);
-	else          button(ui, Rect{r.x, by, bw, 3}, "[esc] close", "Esc");
+	const Rect b{r.x, std::min(y + gap, win.y + win.h - 3), std::min(r.w, 36), 3};
+	if (briefing) button(ui, b, "[enter] open intra", "Enter", true);
+	else          button(ui, b, "[esc] close", "Esc");
 }
 
 // --- intra -------------------------------------------------------------------
@@ -261,6 +266,9 @@ inline void drawIntra(Ui &ui) {
 			const bool strong = ui.game.stats().level[m.best] >= 2;
 			if (m.even)
 				para(gr, in, row, "an even mix of all three", CS_DIM);
+			else if (ui.narrow())
+				para(gr, in, row, std::string(strong ? "strong for you: " : "weak spot: ") +
+				     categoryName(m.best), strong ? CS_NORMAL : CS_ACCENT);
 			else if (strong)
 				para(gr, in, row, std::string("your ") + toolCommand(m.best) +
 				     " is strong against what this usually holds", CS_NORMAL);
@@ -276,9 +284,13 @@ inline void drawIntra(Ui &ui) {
 // One bug on the board.  Returns the height used.
 inline int bugPanelHeight(const Ui &ui, int index, int w) {
 	const BugDefinition &bd = bugDef(ui.game.encounter().bugs[index].def);
+	const BugState &b = ui.game.encounter().bugs[index];
+	if (b.fixed && ui.narrow()) return 3; // done: it gives its room to the output
 	std::vector<std::string> lines;
 	CellGrid::wrap(bd.symptom, w - 4, lines);
-	return static_cast<int>(lines.size()) + 5; // frame, could-be, warning, progress
+	// frame, could-be, progress, and a warning line only where there is one
+	const bool warns = !b.fixed && bd.escalates && ui.game.config().telegraphs;
+	return static_cast<int>(lines.size()) + (warns ? 5 : 4);
 }
 
 inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
@@ -307,10 +319,16 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 	std::vector<std::string> lines;
 	CellGrid::wrap(bd.symptom, iw, lines);
 	int row = r.y + 1;
-	for (size_t i = 0; i < lines.size() && row < r.y + r.h - 4; ++i)
+	if (r.h == 3) {
+		gr.textClipped(r.x + 2, row, iw, lines.empty() ? "" : lines[0], CS_GHOST);
+		return;
+	}
+	const bool warns = !b.fixed && bd.escalates && ui.game.config().telegraphs;
+	const int tail = warns ? 4 : 3; // rows under the symptom, with the frame
+	for (size_t i = 0; i < lines.size() && row < r.y + r.h - tail; ++i)
 		gr.textClipped(r.x + 2, row++, iw, lines[i], b.fixed ? CS_GHOST : CS_NORMAL);
 
-	row = r.y + r.h - 4;
+	row = r.y + r.h - tail;
 	// What is still on the table.  Elimination made visible -- this is the
 	// non-programmer's whole path through the game. (spec 5)
 	if (!b.fixed && !b.revealed) {
@@ -328,7 +346,7 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 	}
 	++row;
 
-	if (!b.fixed && bd.escalates && ui.game.config().telegraphs) {
+	if (warns) {
 		const bool capped = b.extra >= ui.game.config().escalationCap;
 		// A bug that maxes out in one turn of neglect reads as a different
 		// kind of threat than one that gives you two.
@@ -340,8 +358,8 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 		else msg = capped ? "!! as bad as it gets"
 		         : fast ? "!! spreads FAST if left" : "!! spreads if left";
 		gr.textClipped(r.x + 2, row, iw, msg, capped ? CS_DIM : CS_ACCENT);
+		++row;
 	}
-	++row;
 
 	int cx = gr.text(r.x + 2, row, "progress ", b.fixed ? CS_GHOST : CS_DIM);
 	gr.bar(cx, row, std::max(need, 2), std::min(b.progress, need),
@@ -360,7 +378,8 @@ inline void drawTool(Ui &ui, const Rect &r, int t) {
 	static const char *kUp[] = {"V", "G", "S"};
 	ui.hit(r, kKey[t]);
 	gr.box(r.x, r.y, r.w, r.h, dead ? CS_GHOST : CS_DIM,
-	       std::string("[") + kUp[t] + "] " + toolCommand(t), dead ? CS_GHOST : CS_BRIGHT);
+	       (r.w >= 16 ? std::string("[") + kUp[t] + "] " : std::string(kUp[t]) + " ") +
+	       toolCommand(t), dead ? CS_GHOST : CS_BRIGHT);
 	const int iw = r.w - 2;
 	const std::string tag = std::string(categoryTag(t)) + " " + categoryGlyph(t);
 	const std::string eff = pd.toolDisabled[t] ? "no code here"
@@ -372,7 +391,10 @@ inline void drawTool(Ui &ui, const Rect &r, int t) {
 		gr.textClipped(r.x + 1, r.y + 1, iw, toolLabel(t), dead ? CS_GHOST : CS_NORMAL);
 		gr.textClipped(r.x + 1, r.y + 2, iw, tag + "  " + eff, es);
 	} else {
-		gr.textClipped(r.x + 1, r.y + 1, iw, tag + " " + eff, es);
+		// Half a phone wide: the box title already names the command.
+		const std::string brief = pd.toolDisabled[t] ? "no code" : outOfDays ? "no days"
+			: fmt("Lv%d\xE2\x86\x92%d", ui.game.stats().level[t], ui.game.progressFor(t));
+		gr.textClipped(r.x + 1, r.y + 1, iw, tag + " " + (iw >= 18 ? eff : brief), es);
 	}
 }
 
@@ -382,10 +404,12 @@ inline void drawEvaluate(Ui &ui, const Rect &r) {
 	for (int b = 0; b < ui.game.encounter().bugCount; ++b)
 		if (!ui.game.encounter().bugs[b].fixed) clear = false;
 	ui.hit(r, "e");
-	gr.box(r.x, r.y, r.w, r.h, clear ? CS_BRIGHT : CS_DIM, "[E] evaluate",
+	gr.box(r.x, r.y, r.w, r.h, clear ? CS_BRIGHT : CS_DIM,
+	       r.w >= 16 ? "[E] evaluate" : "E evaluate",
 	       clear ? CS_BRIGHT : CS_NORMAL);
 	const int iw = r.w - 2;
-	const char *note = clear ? "all fixed: pass" : "a day, if it fails";
+	const char *note = clear ? (iw >= 18 ? "all fixed: pass" : "all fixed") : iw >= 18 ? "a day, if it fails"
+	                                                          : "fail: -1 day";
 	if (r.h >= 4) {
 		gr.textClipped(r.x + 1, r.y + 1, iw, "Book evaluation", clear ? CS_BRIGHT : CS_NORMAL);
 		gr.textClipped(r.x + 1, r.y + 2, iw, note, CS_DIM);
@@ -413,6 +437,7 @@ inline void drawTerminal(Ui &ui) {
 		}
 		const int by = r.y + r.h - 6;
 		if (by - y >= 2) drawConsole(ui, Rect{r.x, y, r.w, by - y});
+		else if (ui.revealing()) ui.skipReveal(); // no room to type it out
 		const int half = r.w / 2;
 		drawTool(ui, Rect{r.x, by, half, 3}, 0);
 		drawTool(ui, Rect{r.x + half, by, r.w - half, 3}, 1);
@@ -645,7 +670,7 @@ inline void drawSettings(Ui &ui) {
 		"[1] sound          " + onOff(!s.muted),
 		"[2] typing volume  " + fmt("%d/4", s.typingVolume),
 		"[3] ui volume      " + fmt("%d/4", s.uiVolume),
-		"[4] scanlines      " + onOff(s.scanlines) + (ui.narrow() ? " (desktop)" : ""),
+		"[4] scanlines      " + (ui.narrow() ? std::string("n/a") : onOff(s.scanlines)),
 		"[5] glow           " + onOff(s.glow),
 		"[6] reduced motion " + onOff(ui.still()),
 	};

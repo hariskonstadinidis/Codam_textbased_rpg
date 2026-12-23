@@ -30,6 +30,7 @@ static std::vector<std::string> gClicks;
 extern "C" EMSCRIPTEN_KEEPALIVE void codam_click(int c) {
 	gClicks.push_back(c == 10 ? std::string("Enter") : c == 27 ? std::string("Esc")
 	                : c == 32 ? std::string("Space")
+	                : c == 8 ? std::string("Back")
 	                : std::string(1, static_cast<char>(c)));
 }
 
@@ -44,6 +45,23 @@ static bool platformReducedMotion() {
 	return EM_ASM_INT({
 		return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0;
 	}) != 0;
+}
+
+// The room the page leaves for the screen, in CSS pixels, and the pixel ratio.
+static bool platformViewport(int &w, int &h, float &dpr) {
+	w = EM_ASM_INT({ return document.getElementById('glass').clientWidth; });
+	h = EM_ASM_INT({ return document.getElementById('glass').clientHeight; });
+	dpr = EM_ASM_INT({ return Math.round((window.devicePixelRatio || 1) * 100); }) / 100.0f;
+	return w > 0 && h > 0;
+}
+
+// Shows the canvas at one device pixel per canvas pixel.
+static void platformCanvasSize(float w, float h) {
+	EM_ASM({
+		var c = document.getElementById('canvas');
+		c.style.width = $0 + 'px';
+		c.style.height = $1 + 'px';
+	}, static_cast<double>(w), static_cast<double>(h));
 }
 
 static void platformPublish(const char *phase, uint64_t seed, int runs, int day,
@@ -70,6 +88,8 @@ static void platformPublish(const char *phase, uint64_t seed, int runs, int day,
 static const bool CAN_QUIT = true;
 static std::string platformPopClick() { return std::string(); }
 static bool platformReducedMotion() { return false; }
+static bool platformViewport(int &, int &, float &) { return false; }
+static void platformCanvasSize(float, float) {}
 static void platformPublish(const char *, uint64_t, int, int,
                             const std::vector<Target> &, int, int) {}
 #endif

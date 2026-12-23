@@ -17,9 +17,11 @@
 
 namespace codam {
 
-// --- geometry, in CSS pixels ------------------------------------------------
-static const int CELLW = 11, CELLH = 22;
-static const int FONTSIZE = 18;
+// --- geometry ----------------------------------------------------------------
+// One cell is 11x22 CSS pixels with 18px text.  The canvas is drawn in device
+// pixels, so these are those numbers times the screen's pixel ratio.
+static int CELLW = 11, CELLH = 22;
+static int FONTSIZE = 18;
 
 // --- palette ------------------------------------------------------------------
 static const Color kBackground = {   6,  18,  31, 255 }; // #06121F
@@ -90,6 +92,7 @@ static Keys keysFor(const std::string &name) {
 	if (name == "Enter")      k.enter = true;
 	else if (name == "Esc")   k.escape = true;
 	else if (name == "Space") k.space = true;
+	else if (name == "Back")  k.backspace = true;
 	else k.chars = name;
 	return k;
 }
@@ -320,6 +323,8 @@ struct AppRuntime {
 	int         frameLimit   = 0;
 	int         frame        = 0;
 	bool        scripted     = false;
+	int         viewW = 0, viewH = 0;
+	float       viewDpr      = 0.0f;
 	bool        report       = false;
 	bool        quit         = false;
 	bool        savedThisRun = false;
@@ -335,10 +340,75 @@ static void publish(Ui &ui) {
 	                ui.targets, ui.grid.cols(), ui.grid.rows());
 }
 
+// DejaVu Sans Mono is the reference face, but any monospace with box-drawing
+// glyphs will do.  Tried in order so a local build works without setup.
+static Font loadTerminalFont(int size) {
+	// ASCII plus the box-drawing and geometric shapes the UI is built from.
+	std::vector<int> cps;
+	for (int c = 32; c < 127; ++c) cps.push_back(c);
+	cps.push_back(0x00B7);
+	cps.push_back(0x2014);
+	for (int c = 0x2190; c <= 0x2193; ++c) cps.push_back(c);
+	for (int c = 0x2500; c <= 0x25CF; ++c) cps.push_back(c);
+	static const char *kPaths[] = {
+#if defined(PLATFORM_WEB)
+		"font.ttf",
+#endif
+		"assets/DejaVuSansMono.ttf",
+		"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+		"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+		"/Library/Fonts/DejaVuSansMono.ttf",
+		"/System/Library/Fonts/Menlo.ttc",
+		"C:/Windows/Fonts/consola.ttf",
+	};
+	for (size_t i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); ++i) {
+		Font f = LoadFontEx(kPaths[i], size, cps.data(), static_cast<int>(cps.size()));
+		if (f.texture.id != 0) {
+			SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+			return f;
+		}
+	}
+	return GetFontDefault();
+}
+
+// Fits the grid to the room there is.  Below 900px the phone layout is used;
+// text only shrinks below 18px when even that will not fit.
+static void fitScreen(AppRuntime &A) {
+	int w, h;
+	float dpr;
+	if (!platformViewport(w, h, dpr)) return;
+	if (w == A.viewW && h == A.viewH && dpr == A.viewDpr) return;
+	A.viewW = w;
+	A.viewH = h;
+	A.viewDpr = dpr;
+
+	int cols = w / 11, rows = h / 22;
+	if (w < 900) {
+		cols = std::max(32, std::min(cols, 59));
+		rows = std::max(28, std::min(rows, 40));
+	} else {
+		cols = std::max(100, std::min(cols, 108));
+		rows = std::max(30, std::min(rows, 34));
+	}
+	const float scale = std::min(1.0f, std::min(w / (cols * 11.0f), h / (rows * 22.0f)));
+	CELLW = std::max(1, static_cast<int>(11 * scale * dpr));
+	CELLH = std::max(2, static_cast<int>(22 * scale * dpr));
+	const int size = std::max(1, static_cast<int>(18 * scale * dpr + 0.5f));
+	if (size != FONTSIZE) {
+		UnloadFont(A.font);
+		FONTSIZE = size;
+		A.font = loadTerminalFont(size);
+	}
+	A.ui.grid = CellGrid(cols, rows);
+	SetWindowSize(cols * CELLW, rows * CELLH);
+	platformCanvasSize(cols * CELLW / dpr, rows * CELLH / dpr);
+}
+
 static void frameStep() {
 	AppRuntime &A = *gApp;
 	Ui &ui = A.ui;
 
+	fitScreen(A);
 	const float dt = A.scripted ? (1.0f / 60.0f) : GetFrameTime();
 	ui.blink_ = std::fmod(ui.blink_ + dt, 1.0f);
 	if (ui.game.phase() == PHASE_BOOT) ui.bootTime_ += dt;
@@ -373,28 +443,6 @@ static void frameStep() {
 		if (!A.screenshot.empty()) TakeScreenshot(A.screenshot.c_str());
 		A.quit = true;
 	}
-}
-
-// DejaVu Sans Mono is the reference face, but any monospace with box-drawing
-// glyphs will do.  Tried in order so a local build works without setup.
-static Font loadTerminalFont(const std::vector<int> &cps) {
-	static const char *kPaths[] = {
-#if defined(PLATFORM_WEB)
-		"font.ttf",
-#endif
-		"assets/DejaVuSansMono.ttf",
-		"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-		"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-		"/Library/Fonts/DejaVuSansMono.ttf",
-		"/System/Library/Fonts/Menlo.ttc",
-		"C:/Windows/Fonts/consola.ttf",
-	};
-	for (size_t i = 0; i < sizeof(kPaths) / sizeof(kPaths[0]); ++i) {
-		Font f = LoadFontEx(kPaths[i], FONTSIZE,
-		                    const_cast<int *>(cps.data()), static_cast<int>(cps.size()));
-		if (f.texture.id != 0) return f;
-	}
-	return GetFontDefault();
 }
 
 int runApp(int argc, char **argv) {
@@ -434,17 +482,7 @@ int runApp(int argc, char **argv) {
 #endif
 	SetExitKey(0);
 
-	// ASCII plus the box-drawing and geometric shapes the UI is built from.
-	std::vector<int> cps;
-	for (int c = 32; c < 127; ++c) cps.push_back(c);
-	cps.push_back(0x00B7);
-	for (int c = 0x2190; c <= 0x2193; ++c) cps.push_back(c);
-	for (int c = 0x2500; c <= 0x257F; ++c) cps.push_back(c);
-	for (int c = 0x2580; c <= 0x259F; ++c) cps.push_back(c);
-	for (int c = 0x25A0; c <= 0x25CF; ++c) cps.push_back(c);
-	cps.push_back(0x2014);
-	app.font = loadTerminalFont(cps);
-	SetTextureFilter(app.font.texture, TEXTURE_FILTER_BILINEAR);
+	app.font = loadTerminalFont(FONTSIZE);
 
 	ui.set.load();
 	if (platformReducedMotion()) ui.forceStill = true;
