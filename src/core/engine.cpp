@@ -320,6 +320,7 @@ bool Game::apply(const Action &a) {
 
 		case ACT_COMMAND:
 			if (phase_ != PHASE_ENCOUNTER) return false;
+			if (a.tool < 0 || a.tool >= TOOL_COUNT) return false;
 			if (a.bug < 0 || a.bug >= enc_.bugCount || enc_.bugs[a.bug].fixed) return false;
 			if (projectDef(enc_.project).toolDisabled[a.tool]) return false;
 			if (day_ >= cfg_.milestoneDeadline) return false;
@@ -333,6 +334,7 @@ bool Game::apply(const Action &a) {
 
 		case ACT_UPGRADE:
 			if (phase_ != PHASE_UPGRADE) return false;
+			if (a.skill < 0 || a.skill >= CAT_COUNT) return false;
 			if (stats_.level[a.skill] >= cfg_.maxLevel) return false;
 			doUpgrade(a.skill);
 			return true;
