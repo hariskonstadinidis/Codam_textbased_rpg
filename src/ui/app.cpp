@@ -128,9 +128,12 @@ static void drawPixels(const char *const *rows, int w, int h, float x, float y,
 
 static bool heavyStyle(int s) { return s != CS_GHOST && s != CS_DIM && s != CS_NORMAL; }
 
+// One atlas for each size of text, so that none is stretched.
+struct Faces { Font font, bold, small, large, largeBold; };
+static int sizeOf(float scale) { return std::max(1, static_cast<int>(FONTSIZE * scale + 0.5f)); }
+
 // Pictures, headlines and ruled lines, over the grid.
-static void blitOver(const Ui &ui, const Font &font, const Font &bold, float ox, float oy) {
-	const float drop = (CELLH - FONTSIZE) / 2.0f;
+static void blitOver(const Ui &ui, const Faces &f, float ox, float oy) {
 	const int t = std::max(1, (CELLH + 8) / 14);
 	for (const Draw &d : ui.over) {
 		const float x = ox + d.x * CELLW, y = oy + d.y * CELLH;
@@ -140,11 +143,14 @@ static void blitOver(const Ui &ui, const Font &font, const Font &bold, float ox,
 		switch (d.kind) {
 			case D_TEXT: {
 				const std::vector<int> cps = CellGrid::decode(d.text);
-				const Font &face = heavyStyle(d.style) ? bold : font;
+				const bool heavy = heavyStyle(d.style);
+				const Font &face = d.w == TEXT_SMALL ? f.small : d.w == TEXT_LARGE
+					? (heavy ? f.largeBold : f.large) : heavy ? f.bold : f.font;
+				const float size = static_cast<float>(sizeOf(d.w));
 				for (size_t i = 0; i < cps.size(); ++i)
 					if (cps[i] != ' ')
-						DrawTextCodepoint(face, cps[i], Vector2{x + i * CELLW, y + drop},
-						                  static_cast<float>(FONTSIZE), col);
+						DrawTextCodepoint(face, cps[i], Vector2{std::floor(x + i * CELLW * d.w + 0.5f),
+						                  std::floor(y + (CELLH - size) / 2 + 0.5f)}, size, col);
 				break;
 			}
 			case D_BIG: {
@@ -163,6 +169,29 @@ static void blitOver(const Ui &ui, const Font &font, const Font &bold, float ox,
 				           d.style == CS_BRIGHT ? kLitFill : col, half);
 				break;
 			}
+			case D_ICON: {
+				const float px = std::max(1.0f, std::floor(CELLH / 20.4f + 0.45f));
+				const Color half = { 62, 120, 54, 255 };
+				drawPixels(d.art->rows, d.art->w, d.art->h, std::floor(x - d.art->w * px / 2),
+				           std::floor(y - d.art->h * px / 2), px, px, kLitFill, half);
+				break;
+			}
+			case D_MENUBAR: { // follows the glass round its corners; a fine weave of dots
+				const int n = static_cast<int>(h), step = std::max(3, CELLH / 5);
+				const auto inset = [&](int j) {
+					const float t = 1.0f - static_cast<float>(j) / n;
+					return static_cast<int>(CELLW * (0.2f + 2.4f * t * t));
+				};
+				for (int j = 0; j < n; ++j)
+					DrawRectangle(static_cast<int>(x) + inset(j), static_cast<int>(y) + j,
+					              static_cast<int>(w) - 2 * inset(j), 1, kLitFill);
+				const int dot = std::max(1, CELLH / 20);
+				for (int j = 1, k = 0; j + dot < n; j += step / 2 + 1, ++k)
+					for (int i = inset(j) + (k % 2) * step / 2; i < w - inset(j) - dot; i += step)
+						DrawRectangle(static_cast<int>(x) + i, static_cast<int>(y) + j, dot, dot,
+						              Color{ 118, 204, 96, 255 });
+				break;
+			}
 			case D_LINE:
 				DrawRectangle(static_cast<int>(x), static_cast<int>(y), std::max(t, static_cast<int>(w) + t * (h == 0)),
 				              std::max(t, static_cast<int>(h) + t * (w == 0)), col);
@@ -179,13 +208,14 @@ static void blitOver(const Ui &ui, const Font &font, const Font &bold, float ox,
 			}
 			case D_FILL:
 				DrawRectangle(static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h),
-				              d.style == CS_BAR ? kBarFill : kLitFill);
+				              d.style == CS_BAR ? kBarFill : d.style == CS_GHOST ? kBackground : kLitFill);
 				break;
 		}
 	}
 }
 
-static void blit(Ui &ui, const Font &font, const Font &bold, float shakeX, float shakeY) {
+static void blit(Ui &ui, const Faces &faces, float shakeX, float shakeY) {
+	const Font &font = faces.font, &bold = faces.bold;
 	ClearBackground(kBackground);
 	const int cols = ui.grid.cols(), rows = ui.grid.rows();
 	// Text sits in the middle of a line that may be taller than it.
@@ -248,7 +278,7 @@ static void blit(Ui &ui, const Font &font, const Font &bold, float shakeX, float
 		}
 	}
 
-	blitOver(ui, font, bold, static_cast<float>(px), static_cast<float>(py));
+	blitOver(ui, faces, static_cast<float>(px), static_cast<float>(py));
 
 	// Scanlines: under 8% and never on a small screen.
 	if (ui.set.scanlines && !ui.narrow()) {
@@ -345,12 +375,42 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 	if (c == 'm') { ui.set.reducedMotion = !ui.set.reducedMotion; ui.set.store(); return true; }
 	if (c == 'n') { ui.set.muted = !ui.set.muted; ui.set.store(); return true; }
 	if (!hasDesktop(p)) return false;
-	if (k.escape && ui.app != APP_NONE) { ui.app = APP_NONE; return true; }
+	const bool wide = !ui.narrow();
+	if (wide && ui.menu) {
+		const int n = static_cast<int>(menuItems(ui, ui.menu).size());
+		if (k.up || k.down) { ui.menuPos = (ui.menuPos + (k.down ? 1 : n - 1)) % n; return true; }
+		if (k.left || k.right) {
+			ui.menu = (ui.menu - 1 + (k.right ? 1 : MENU_TOTAL - 1)) % MENU_TOTAL + 1;
+			ui.menuPos = 0;
+			return true;
+		}
+		if (k.enter)              { chooseMenu(ui, ui.menu, ui.menuPos); return true; }
+		if (c >= '1' && c < '1' + n) { chooseMenu(ui, ui.menu, c - '1'); return true; }
+		const int was = ui.menu;
+		ui.menu = 0;
+		if (!c || c == kMenus[was - 1].key[0]) return true; // Esc, or its own key again
+	}
+	for (int i = 0; wide && i < MENU_TOTAL; ++i)
+		if (c && c == kMenus[i].key[0]) { ui.menu = i + 1; ui.menuPos = 0; return true; }
+	if (wide && ui.app == APP_DESK) { // the bare desktop: pick an icon
+		if (k.up && ui.icon >= 2)                       ui.icon -= 2;
+		else if (k.down && ui.icon + 2 < APP_TOTAL)     ui.icon += 2;
+		else if (k.left && ui.icon % 2)                 --ui.icon;
+		else if (k.right && !(ui.icon % 2) && ui.icon + 1 < APP_TOTAL) ++ui.icon;
+		else if (k.enter) openApp(ui, kApps[ui.icon].app);
+	} else if (k.escape && ui.app != APP_NONE) {
+		ui.app = behind(ui);
+		return true;
+	} else if (k.escape && wide) {
+		ui.app = APP_DESK;
+		return true;
+	}
 	for (int i = 0; i < APP_TOTAL; ++i) {
 		if (c != kApps[i].key[0]) continue;
 		const App a = kApps[i].app;
 		// Choosing the program the run is in just brings it back.
-		ui.app = (a == phaseApp(p) || a == ui.app) ? APP_NONE : a;
+		if (a == ui.app) ui.app = behind(ui);
+		else openApp(ui, a);
 		return true;
 	}
 	if (ui.app == APP_SETTINGS && c >= '1' && c <= '6') {
@@ -498,7 +558,7 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 // everything the loop touches lives here instead of on runApp's stack.
 struct AppRuntime {
 	Ui          ui;
-	Font        font, bold;
+	Faces       faces;
 	std::string screenshot, script;
 	size_t      scriptPos    = 0;
 	int         frameLimit   = 0;
@@ -578,7 +638,17 @@ static Font loadTerminalFont(int size, bool bold) {
 	return GetFontDefault();
 }
 
-// Fits the grid to the room there is.  On a desk the glass is always 90 x 25
+static Faces loadFaces() {
+	return Faces{ loadTerminalFont(FONTSIZE, false), loadTerminalFont(FONTSIZE, true),
+	              loadTerminalFont(sizeOf(TEXT_SMALL), true), loadTerminalFont(sizeOf(TEXT_LARGE), false),
+	              loadTerminalFont(sizeOf(TEXT_LARGE), true) };
+}
+
+static void unloadFaces(Faces &f) {
+	for (Font *p : {&f.font, &f.bold, &f.small, &f.large, &f.largeBold}) UnloadFont(*p);
+}
+
+// Fits the grid to the room there is.  On a desk the glass is always 93 x 25
 // and the page says how big it is; below 900px the phone layout is used.
 static void fitScreen(AppRuntime &A) {
 	int w, h;
@@ -594,7 +664,7 @@ static void fitScreen(AppRuntime &A) {
 		cols = std::max(31, std::min(cols, 59));
 		rows = std::max(28, std::min(rows, 40));
 	} else {
-		cols = 90;
+		cols = 93;
 		rows = 25;
 	}
 	const float scale = std::min(1.0f, std::min(w / (cols * 11.0f), h / (rows * 22.0f)));
@@ -610,11 +680,9 @@ static void fitScreen(AppRuntime &A) {
 		size = std::max(1, static_cast<int>(24 * scale * dpr + 0.5f));
 	}
 	if (size != FONTSIZE) {
-		UnloadFont(A.font);
-		UnloadFont(A.bold);
+		unloadFaces(A.faces);
 		FONTSIZE = size;
-		A.font = loadTerminalFont(size, false);
-		A.bold = loadTerminalFont(size, true);
+		A.faces = loadFaces();
 	}
 	A.ui.grid = CellGrid(cols, rows);
 	SetWindowSize(cols * CELLW, rows * CELLH);
@@ -655,7 +723,7 @@ static void frameStep() {
 	compose(ui);
 	publish(ui);
 	BeginDrawing();
-	blit(ui, A.font, A.bold, sx, sy);
+	blit(ui, A.faces, sx, sy);
 	EndDrawing();
 
 	A.frame++;
@@ -702,8 +770,7 @@ int runApp(int argc, char **argv) {
 #endif
 	SetExitKey(0);
 
-	app.font = loadTerminalFont(FONTSIZE, false);
-	app.bold = loadTerminalFont(FONTSIZE, true);
+	app.faces = loadFaces();
 	if (!ui.scripted) app.speaker.open();
 
 	ui.set.load();
@@ -715,8 +782,7 @@ int runApp(int argc, char **argv) {
 #else
 	while (!WindowShouldClose() && !app.quit) frameStep();
 
-	UnloadFont(app.font);
-	UnloadFont(app.bold);
+	unloadFaces(app.faces);
 	CloseWindow();
 	if (app.report) {
 		static const char *kPhase[] = {"login", "boot", "milestone", "select",

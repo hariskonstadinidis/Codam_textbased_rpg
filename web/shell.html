@@ -47,6 +47,9 @@
   /* invisible buttons over what the game draws as clickable */
   .hot{position:absolute; z-index:3; padding:0; margin:0; border:0; background:transparent; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:rgba(190,255,196,.18)}
   .hot:hover{background:rgba(190,255,196,.07)}
+  .hot.all:hover{background:none}
+  /* on a desk the pointer is part of the screen */
+  .desk .glass,.desk .hot,.desk .start{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='28' viewBox='0 0 11 14' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2H7v1h1v2H7v1H5v-1H4v-2H3v1H2v1H0z' fill='%23031007'/%3E%3Cpath d='M1 1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1H6v1h1v2H5v-1H4V9H3v1H2v1H1z' fill='%2396ee7c'/%3E%3C/svg%3E") 1 1,pointer}
   #name{position:absolute; left:0; top:0; width:1px; height:1px; opacity:0; border:0; padding:0; font-size:16px}
 
   .start{
@@ -94,7 +97,7 @@
   // How much room the machine leaves for the screen: [width, height, on a desk].
   // On a desk the whole machine is shown, unless that would make a line of text
   // shorter than 14px; then the front of the keyboard runs off the page.
-  var TEXT_W = 1080, TEXT_H = 510, LINE = 20.4;
+  var TEXT_W = 1116, TEXT_H = 510, LINE = 20.4;
   function codamRoom() {
     var w = window.innerWidth, h = window.innerHeight;
     var desk = w >= 900 && h >= 500;
@@ -251,7 +254,7 @@
           if (old[i].codamId === id) return old.splice(i, 1)[0];
         var b = document.createElement('button');
         b.codamId = id;
-        b.className = 'hot'; b.tabIndex = -1;
+        b.className = t[3] * t[4] > st.cols * st.rows / 2 ? 'hot all' : 'hot'; b.tabIndex = -1;
         b.dataset.key = t[0]; b.setAttribute('aria-label', t[0] === '?' ? 'type your login' : t[0]);
         place(b, t, st);
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });

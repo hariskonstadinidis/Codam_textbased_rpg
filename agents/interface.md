@@ -37,13 +37,15 @@ research before starting.
   (`LAMPS`), not a haze. Knobs stand in front of the shell and show their backs.
 - The drawn keyboard follows the player: held keys stay down, clicks tap a key.
 - Everything in the game is inside the glass: login, desktop, windows, taskbar.
-- Desktop screen (third user reference): numbered tabs on top; campus, network,
-  student, level and skills on the left; one program framed in dashes with plus
-  corners; footer with archive, manual, settings, sound, day. Everything shown is
-  real: laptops and level count passed projects, EXP is this run's grades, skills
-  are the game's three. Pictures and headlines are pixel art in `src/ui/art.h`,
-  laid over the grid with `Ui::text/big/art/line/frame/area`.
-- On a desk the grid is always 90x25 and scales with the machine; lines never
+- Desktop screen (fourth user reference, replaces the tabs and side panel): menu
+  bar, two columns of icons, status line with level, XP and days left; a run
+  opens on the bare desktop with one unread mail. One window at a time, to the
+  right of the icons. Only icons the game needs: no Evaluate, because evaluating
+  is a command in the terminal. Every menu works (Y, F, W; Help is H). Esc closes
+  a window; on the bare desktop arrows and Enter open an icon and the game's own
+  keys do nothing. Icons are pixel art in `src/ui/art.h`, drawn in whole pixels.
+  Phones keep one program and a taskbar.
+- On a desk the grid is always 93x25 and scales with the machine; lines never
   go below 14.6px, the front of the keyboard is cropped first.
 - Draw it as original art. No show names, logos, fonts or screens; do not ship
   or trace the photo.

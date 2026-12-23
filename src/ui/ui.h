@@ -20,15 +20,19 @@
 namespace codam {
 
 // Programs that can be opened over whatever the run is doing.  The rest of the
-// OS (mail at the briefing, intra, terminal, skills) follows the game phase.
-enum App { APP_NONE, APP_MAIL, APP_README, APP_SETTINGS, APP_RECORDS,
-           APP_INTRA, APP_TERMINAL, APP_EVALUATION, APP_SKILLS };
+// OS (mail at the briefing, projects, terminal, skills) follows the game phase.
+// APP_DESK is the bare desktop: no window open.  Phones do not have one.
+enum App { APP_NONE, APP_DESK, APP_MAIL, APP_README, APP_SETTINGS, APP_RECORDS,
+           APP_INTRA, APP_TERMINAL, APP_SKILLS };
 
 struct Rect { int x, y, w, h; };
 
 // What does not fit a grid of characters -- pictures, headlines, ruled lines --
 // is laid over it, in the same units (cells across, rows down) but at any point.
-enum DrawKind { D_TEXT, D_BIG, D_SPRITE, D_LINE, D_DASH, D_FILL };
+enum DrawKind { D_TEXT, D_BIG, D_SPRITE, D_ICON, D_LINE, D_DASH, D_FILL, D_MENUBAR };
+
+// The three sizes of free text.
+static const float TEXT_SMALL = 0.72f, TEXT_BODY = 1.0f, TEXT_LARGE = 1.18f;
 struct Draw {
 	DrawKind      kind;
 	float         x, y, w, h;
@@ -54,6 +58,9 @@ struct Ui {
 	int  targetBug = 0;
 	int  menuIndex = 0;
 	App  app       = APP_NONE;
+	int  icon      = 1; // the selected one on the desktop
+	int  menu      = 0; // the open menu, counted from 1
+	int  menuPos   = 0;
 
 	// presentation
 	size_t logShown_  = 0;
@@ -74,7 +81,7 @@ struct Ui {
 	std::vector<Target> targets;
 	std::vector<Draw>   over; // drawn above the grid, in order
 
-	Ui() : grid(90, 25) {}
+	Ui() : grid(93, 25) {}
 
 	bool still() const { return forceStill || set.reducedMotion; }
 	bool narrow() const { return grid.cols() < 60; }
@@ -84,8 +91,9 @@ struct Ui {
 	void hit(int x, int y, int w, int h, const char *key) {
 		targets.push_back(Target{key, x, y, w, h});
 	}
-	void text(float x, float y, const std::string &s, CellStyle st) {
-		over.push_back(Draw{D_TEXT, x, y, 0, 1, st, s, nullptr});
+	// Each letter is `size` cells wide; the row it is centred in is always one high.
+	void text(float x, float y, const std::string &s, CellStyle st, float size = TEXT_BODY) {
+		over.push_back(Draw{D_TEXT, x, y, size, 1, st, s, nullptr});
 	}
 	// Pixel letters `h` rows tall.
 	void big(float x, float y, float h, const std::string &s, CellStyle st) {
@@ -93,6 +101,10 @@ struct Ui {
 	}
 	void art(const Sprite &a, float x, float y, float w, CellStyle st) {
 		over.push_back(Draw{D_SPRITE, x, y, w, 0, st, "", &a});
+	}
+	// Centred on a point, in whole screen pixels so that it stays sharp.
+	void pic(const Sprite &a, float cx, float cy, CellStyle st) {
+		over.push_back(Draw{D_ICON, cx, cy, 0, 0, st, "", &a});
 	}
 	void line(float x0, float y0, float x1, float y1, CellStyle st, bool dashed = false) {
 		over.push_back(Draw{dashed ? D_DASH : D_LINE, x0, y0, x1 - x0, y1 - y0, st, "", nullptr});
@@ -137,7 +149,9 @@ struct Ui {
 		targetBug = 0;
 		menuIndex = 0;
 		lastGrade = 0;
-		app = APP_NONE;
+		app = APP_DESK; // with the new mail waiting
+		icon = 1;
+		menu = 0;
 		outcome = RunOutcome();
 	}
 

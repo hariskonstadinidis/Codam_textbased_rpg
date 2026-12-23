@@ -9,7 +9,7 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
 - Interface merged too: green screen inside the terminal machine, OS desktop,
   phone layout, mouse and touch, synthesised sounds.
 - Visual pass done: the machine is a render (`tools/machine.py`, `make machine`)
-  matched to the user's reference images, the desk grid is 90x25, and the
+  matched to the user's reference images, the desk grid is 93x25, and the
   drawn keyboard follows real keys and clicks.
 - `eval.sh full` passes on this build except the manual rows; the browser suite
   is 16 of 16, mouse runs included (a lost-click bug was behind the 2 failures).

@@ -270,6 +270,7 @@ async function login(b, method, name) {
   await press(b, method, step('Enter', 33, 20));
   await sleep(1800);                         // boot text
   await press(b, method, step('Enter', 8, 17));
+  if (!b.view.mobile) await press(b, method, step('i', 13, 5)); // a desk opens on its icons
   await press(b, method, step('Enter', 24, 22));
 }
 

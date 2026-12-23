@@ -195,18 +195,18 @@ inline void drawBoot(Ui &ui) {
 // --- mail --------------------------------------------------------------------
 
 inline void drawMailDesk(Ui &ui, bool briefing) {
-	const Rect r = window(ui, windowRect(ui), "");
+	const Rect r = window(ui, windowRect(ui), "Mail", "1 message");
 	const Game &g = ui.game;
 	// Placed freely rather than on rows: a letter is read, not scanned.
-	const float x = r.x + 0.9f, end = r.x + r.w - 0.4f;
-	float y = r.y + 0.15f;
-	ui.big(51.6f, y, 1.25f, "NEW MESSAGE", CS_BRIGHT);
-	ui.text(44.0f, y + 0.12f, "[", CS_BRIGHT);
-	ui.art(kArtEnvelope, 45.2f, y + 0.02f, 3.3f, CS_BRIGHT);
-	ui.text(48.7f, y + 0.12f, "]", CS_BRIGHT);
-	for (int i = 0; i < 8; ++i) {
-		ui.text(33.0f + i * 1.25f, y + 0.1f, "\xC2\xB7", CS_DIM);
-		if (i < 6) ui.text(77.5f + i * 1.25f, y + 0.1f, "\xC2\xB7", CS_DIM);
+	const float x = r.x + 0.9f, end = r.x + r.w - 0.4f, mid = r.x + r.w / 2.0f;
+	float y = r.y + 0.35f;
+	ui.text(mid - 15.6f, y + 0.12f, "[", CS_BRIGHT);
+	ui.art(kArtEnvelope, mid - 14.4f, y + 0.02f, 3.3f, CS_BRIGHT);
+	ui.text(mid - 10.9f, y + 0.12f, "]", CS_BRIGHT);
+	ui.big(mid - 8.0f, y, 1.25f, "NEW MESSAGE", CS_BRIGHT);
+	for (int i = 0; i < 9; ++i) {
+		ui.text(mid - 29 + i * 1.25f, y + 0.1f, "\xC2\xB7", CS_DIM);
+		ui.text(mid + 18 + i * 1.25f, y + 0.1f, "\xC2\xB7", CS_DIM);
 	}
 	pageHead(ui, Rect{r.x, r.y + 2, r.w, r.h}, "MILESTONE 1");
 	y = r.y + 4.3f;
@@ -214,6 +214,10 @@ inline void drawMailDesk(Ui &ui, bool briefing) {
 	ui.text(x + 10.4f, y, "pace system", CS_NORMAL);
 	ui.text(x, y + 1.05f, "SUBJECT :", CS_NORMAL);
 	ui.text(x + 10.4f, y + 1.05f, "Milestone 1", CS_NORMAL);
+	const int sk = g.startingSkill();
+	ui.text(x + 34, y, "TO      : " + ui.loginBuf, CS_NORMAL);
+	ui.text(x + 34, y + 1.05f, "SKILL   :", CS_NORMAL);
+	ui.text(x + 44, y + 1.05f, std::string(categoryTag(sk)) + " " + categoryName(sk) + " Lv2", CS_BRIGHT);
 	ui.line(r.x, y + 2.35f, r.x + r.w, y + 2.35f, CS_GHOST, true);
 	y += 2.65f;
 	ui.text(x, y, "Three projects. One deadline. You pick the order.", CS_NORMAL);
@@ -246,11 +250,11 @@ inline void drawMailDesk(Ui &ui, bool briefing) {
 		row(rr.projectOrder[i], "[ PASSED  ]", CS_DIM);
 	for (int p : g.projectsRemaining()) row(p, "[ PENDING ]", CS_BRIGHT);
 
-	const std::string go = briefing ? "[ENTER] OPEN INTRA" : "[ESC] CLOSE";
+	const std::string go = briefing ? "[ENTER] OPEN PROJECTS" : "[ESC] CLOSE";
 	const int gy = r.y + r.h - 1;
-	ui.area(r.x + 17.0f, gy - 0.12f, 24, 1.1f, CS_INVERT);
-	ui.text(r.x + 29.0f - CellGrid::visualWidth(go) / 2.0f, gy - 0.08f, go, CS_INVERT);
-	ui.hit(r.x + 10, gy - 1, 38, 2, briefing ? "Enter" : "Esc");
+	ui.area(mid - 13, gy - 0.12f, 26, 1.1f, CS_INVERT);
+	ui.text(mid - CellGrid::visualWidth(go) / 2.0f, gy - 0.08f, go, CS_INVERT);
+	ui.hit(static_cast<int>(mid) - 19, gy - 1, 38, 2, briefing ? "Enter" : "Esc");
 }
 
 // The briefing.  At the start of a run it is the activity; later it can be
@@ -288,7 +292,7 @@ inline void drawMail(Ui &ui, bool briefing) {
 			                       ui.rec.bestScore, ui.rec.bestGrade), CS_DIM);
 	}
 	const Rect b{r.x, std::min(y + gap, win.y + win.h - 3), std::min(r.w, 46), 3};
-	if (briefing) button(ui, b, "[enter] open intra", "Enter", true);
+	if (briefing) button(ui, b, "[enter] open projects", "Enter", true);
 	else          button(ui, b, "[esc] close", "Esc");
 }
 
@@ -297,7 +301,7 @@ inline void drawMail(Ui &ui, bool briefing) {
 inline void drawIntra(Ui &ui) {
 	CellGrid &gr = ui.grid;
 	const bool wide = !ui.narrow();
-	const Rect r = window(ui, windowRect(ui), wide ? "" : "intra");
+	const Rect r = window(ui, windowRect(ui), wide ? "Projects" : "projects");
 	int y;
 	if (wide) {
 		y = pageHead(ui, r, "PICK A PROJECT");
@@ -516,7 +520,7 @@ inline void drawEvaluate(Ui &ui, const Rect &r) {
 inline void drawTerminal(Ui &ui) {
 	const ProjectDefinition &pd = projectDef(ui.game.encounter().project);
 	const std::string aim = fmt("aiming at BUG %d", ui.targetBug + 1);
-	Rect r = window(ui, windowRect(ui), std::string("terminal  ~/") + pd.id,
+	Rect r = window(ui, windowRect(ui), std::string(ui.narrow() ? "terminal  ~/" : "Terminal  ~/") + pd.id,
 	                ui.narrow() ? "" : aim, CS_BRIGHT);
 	const int n = ui.game.encounter().bugCount;
 	// A wide screen has the days in its footer and the skills at its side.
@@ -588,13 +592,12 @@ inline int drawVerdict(Ui &ui, const Rect &r) {
 
 inline void drawUpgrade(Ui &ui) {
 	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), "evaluation + skills",
-	                      ui.narrow() ? "" : ui.loginBuf + "@codam");
+	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "evaluation + skills" : "Skills",
+	                      ui.narrow() ? "" : "pick one");
 	int y = ui.narrow() ? drawDeadline(ui, r, r.y) : r.y;
 	y += drawVerdict(ui, Rect{r.x, y, r.w, ui.narrow() ? 8 : 6});
 	y = para(gr, r, y, ui.narrow() ? "Pick what you got better at."
-	         : "Pick what you got better at.  Lv2 halves your time against that kind "
-	           "of bug.", CS_BRIGHT);
+	         : "Pick what you got better at. Lv2 halves your time on those bugs.", CS_BRIGHT);
 
 	static const char *kNum[] = {"1", "2", "3"};
 	int avail = 0;
@@ -638,22 +641,9 @@ inline void drawUpgrade(Ui &ui) {
 	}
 }
 
-inline void drawEvaluationInfo(Ui &ui) {
-	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), "evaluation", "esc closes");
-	const RunRecord &rr = ui.game.record();
-	int y = para(gr, r, r.y + 1, "A clean board passes for free. An evaluation with bugs "
-	             "left costs a day. 125/125 means no command came back empty.", CS_NORMAL);
-	y = para(gr, r, y + 1, rr.projectsDone ? "Passed so far:" : "Nothing passed yet.", CS_BRIGHT);
-	for (int i = 0; i < rr.projectsDone; ++i)
-		y = para(gr, r, y, std::string("  ") + projectDef(rr.projectOrder[i]).name +
-		         fmt("  %d/125", rr.gradePerProject[i]), CS_NORMAL);
-	button(ui, Rect{r.x, y + 1, std::min(r.w, 36), 3}, "[esc] close", "Esc");
-}
-
 inline void drawSkillsInfo(Ui &ui) {
 	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), "skills", "esc closes");
+	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "skills" : "Skills", "esc closes");
 	int y = r.y + 1;
 	for (int c = 0; c < CAT_COUNT; ++c) {
 		const int lv = ui.game.stats().level[c];
@@ -667,10 +657,18 @@ inline void drawSkillsInfo(Ui &ui) {
 // intra and terminal, opened when the run is somewhere else.
 inline void drawIdle(Ui &ui, App app) {
 	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), app == APP_INTRA ? "intra" : "terminal",
+	const Rect r = window(ui, windowRect(ui), app == APP_INTRA ? (ui.narrow() ? "projects" : "Projects")
+	                                        : (ui.narrow() ? "terminal" : "Terminal"),
 	                      "esc closes");
 	int y = drawDeadline(ui, r, r.y) + 1;
 	if (app == APP_INTRA) {
+		if (ui.game.phase() == PHASE_MILESTONE_START)
+			y = para(gr, r, y, "Read your mail first: it starts the milestone.", CS_ACCENT) + 1;
+		const RunRecord &rr = ui.game.record();
+		if (rr.projectsDone) y = para(gr, r, y, "Passed:", CS_BRIGHT);
+		for (int i = 0; i < rr.projectsDone; ++i)
+			y = para(gr, r, y, std::string("  ") + projectDef(rr.projectOrder[i]).name +
+			         fmt("  %d/125", rr.gradePerProject[i]), CS_NORMAL);
 		y = para(gr, r, y, "Still to do:", CS_BRIGHT);
 		for (size_t i = 0; i < ui.game.projectsRemaining().size(); ++i) {
 			const ProjectDefinition &pd = projectDef(ui.game.projectsRemaining()[i]);
@@ -679,7 +677,7 @@ inline void drawIdle(Ui &ui, App app) {
 		}
 	} else {
 		y = para(gr, r, y, "$ _", CS_BRIGHT);
-		y = para(gr, r, y, "No project open. Pick one in intra.", CS_DIM);
+		y = para(gr, r, y, "No project open. Pick one in projects.", CS_DIM);
 	}
 	button(ui, Rect{r.x, y + 1, std::min(r.w, 36), 3}, "[esc] close", "Esc");
 }
@@ -690,7 +688,7 @@ inline void drawReport(Ui &ui) {
 	CellGrid &gr = ui.grid;
 	const RunRecord &r = ui.game.record();
 	const bool slim = ui.narrow();
-	const Rect w = window(ui, windowRect(ui), slim ? "records" : "archive", "RUN COMPLETE");
+	const Rect w = window(ui, windowRect(ui), slim ? "records" : "Records", "RUN COMPLETE");
 	const Rect t{w.x, w.y, w.w, w.h - 3}; // the button owns the bottom rows
 	int y = para(gr, w, w.y, fmt(slim ? "Milestone 1 cleared in %d days. Best possible this run: %d."
 	                                  : "Cleared in %d days. Best possible this run: %d.",
@@ -743,7 +741,7 @@ inline void drawReport(Ui &ui) {
 
 inline void drawRecords(Ui &ui) {
 	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "records" : "archive", "esc closes");
+	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "records" : "Records", "esc closes");
 	int y = para(gr, r, r.y + 1, ui.loginBuf + "'s record", CS_BRIGHT);
 	y = para(gr, r, y + 1, fmt("runs        %d", ui.rec.runs), CS_NORMAL);
 	y = para(gr, r, y, fmt("cleared     %d", ui.rec.clears), CS_NORMAL);
@@ -756,7 +754,7 @@ inline void drawRecords(Ui &ui) {
 }
 
 inline void drawSettings(Ui &ui) {
-	const Rect r = window(ui, windowRect(ui), "settings", "esc closes");
+	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "settings" : "Settings", "esc closes");
 	const bool wide = !ui.narrow();
 	const Settings &s = ui.set;
 	const auto onOff = [](bool b) { return std::string(b ? "on" : "off"); };
@@ -784,18 +782,18 @@ inline void drawSettings(Ui &ui) {
 
 inline void drawReadme(Ui &ui) {
 	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "readme.txt" : "manual", "esc closes");
+	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "readme.txt" : "Manual", "esc closes");
 	int y = para(gr, r, r.y, "You fight your projects with debugging commands, and your "
 	             "deadline is your health bar.", CS_BRIGHT);
-	const int gap = ui.narrow() ? 1 : 0;
+	const int gap = 1;
 	y = para(gr, r, y + 1, "Every project hides two bugs and shows you the symptoms. Pick a "
 	         "bug, run the command that finds that kind of bug, then book the evaluation. "
 	         "You do not need to know what valgrind is: a command that finds nothing tells "
 	         "you what it ruled out.", CS_NORMAL);
 	if (!ui.narrow()) {
 		y = para(gr, r, y + 1, "[1][2] aim at a bug  [V] valgrind  [G] gdb  [S] strace", CS_DIM);
-		y = para(gr, r, y, "[E] evaluate  [R] run again  [L] archive  [O] settings", CS_DIM);
-		y = para(gr, r, y, "[P] intra  [I] mail  [T] terminal  [Y] evaluation", CS_DIM);
+		y = para(gr, r, y, "[E] evaluate: passes a clean board, costs a day if a bug is left", CS_DIM);
+		y = para(gr, r, y, "[P] projects  [I] mail  [K] skills  [L] records  [Esc] close", CS_DIM);
 	} else {
 		y = para(gr, r, y + 1, "Tap a bug to aim at it, then tap a command.", CS_DIM);
 	}
@@ -848,16 +846,20 @@ inline void compose(Ui &ui) {
 	if (p == PHASE_LOGIN)     { drawLogin(ui);     return; }
 	if (p == PHASE_BOOT)      { drawBoot(ui);      return; }
 	if (p == PHASE_BLACKHOLE) { drawBlackhole(ui); return; }
+	if (ui.narrow()) { // no desktop, no menus
+		if (ui.app == APP_DESK) ui.app = APP_NONE;
+		ui.menu = 0;
+	}
 
 	switch (ui.app) {
 		case APP_MAIL:       drawMail(ui, false);    break;
 		case APP_README:     drawReadme(ui);         break;
 		case APP_SETTINGS:   drawSettings(ui);       break;
 		case APP_RECORDS:    drawRecords(ui);        break;
-		case APP_EVALUATION: drawEvaluationInfo(ui); break;
 		case APP_SKILLS:     drawSkillsInfo(ui);     break;
 		case APP_INTRA:
 		case APP_TERMINAL:   drawIdle(ui, ui.app);   break;
+		case APP_DESK:       break;
 		case APP_NONE:
 			switch (p) {
 				case PHASE_MILESTONE_START: drawMail(ui, true); break;
@@ -869,9 +871,14 @@ inline void compose(Ui &ui) {
 			}
 	}
 	if (ui.narrow()) { drawTaskbar(ui); return; }
-	drawTabs(ui);
-	drawSide(ui);
-	drawFooter(ui);
+	if (ui.menu) { // a click beside an open menu closes it
+		ui.targets.clear();
+		ui.hit(0, 0, ui.grid.cols(), ui.grid.rows(), "Esc");
+	}
+	drawIcons(ui);
+	drawStatus(ui);
+	drawMenuBar(ui);
+	drawOpenMenu(ui);
 }
 
 } // namespace codam
