@@ -574,10 +574,12 @@ static void drawProjectSelect(Ui &ui) {
 		for (int k = 0; k < pd.bugPoolSize; ++k) count[bugDef(pd.bugPool[k]).category]++;
 		int x = gr.text(6, y + 2, "usually: ", CS_DIM);
 		for (int c = 0; c < CAT_COUNT; ++c) {
-			x = gr.text(x, y + 2, categoryTag(c), count[c] >= 3 ? CS_BRIGHT : CS_DIM);
+			// Highlight what makes up half the pool or more, whatever its size.
+			const bool heavy = count[c] * 2 >= pd.bugPoolSize;
+			x = gr.text(x, y + 2, categoryTag(c), heavy ? CS_BRIGHT : CS_DIM);
 			x = gr.text(x, y + 2, " ", CS_DIM);
 			gr.bar(x, y + 2, pd.bugPoolSize, count[c],
-			       count[c] >= 3 ? CS_BRIGHT : CS_DIM, CS_GHOST);
+			       heavy ? CS_BRIGHT : CS_DIM, CS_GHOST);
 			x += pd.bugPoolSize + 3;
 		}
 		if (ui.game.stats().level[0] >= 2 || ui.game.stats().level[1] >= 2 ||
