@@ -138,7 +138,6 @@ inline void drawLogin(Ui &ui) {
 	const Rect body{x + 2, in.y, w - 4, h - 1};
 	gr.text(body.x, y + 2, "Codam Coding College", CS_BRIGHT);
 	gr.text(body.x, y + 3, "Amsterdam", CS_DIM);
-	if (!ui.narrow()) ui.art(kArtCampus, body.x + body.w - 14.2f, y + 1.5f, 14, CS_BRIGHT);
 
 	const bool cursor = ui.still() || ui.blink_ < 0.5f;
 	gr.text(body.x, y + 5, "login:", CS_NORMAL);
