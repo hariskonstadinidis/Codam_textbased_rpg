@@ -402,9 +402,10 @@ int runApp(int argc, char **argv) {
 	gApp = &app;
 	Ui &ui = app.ui;
 
+	bool seedGiven = false;
 	for (int i = 1; i < argc; ++i) {
 		const std::string a = argv[i];
-		if      (a == "--seed"       && i + 1 < argc) ui.seed = std::strtoull(argv[++i], nullptr, 10);
+		if      (a == "--seed"       && i + 1 < argc) { ui.seed = std::strtoull(argv[++i], nullptr, 10); seedGiven = true; }
 		else if (a == "--user"       && i + 1 < argc) { ui.loginBuf = argv[++i];
 		                                                ui.onPassword = true; }
 		else if (a == "--screenshot" && i + 1 < argc) app.screenshot = argv[++i];
@@ -417,6 +418,9 @@ int runApp(int argc, char **argv) {
 		else if (a == "--reduced-motion")             ui.forceStill = true;
 		else if (a == "--report")                     app.report = true;
 	}
+
+	// Every session gets its own boards; replays stay on the seed they were made for.
+	if (!seedGiven && !ui.scripted) ui.seed = freshSeed();
 
 	SetTraceLogLevel(LOG_ERROR);
 #if !defined(PLATFORM_WEB)

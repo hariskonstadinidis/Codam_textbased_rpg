@@ -447,23 +447,22 @@ inline void drawTerminal(Ui &ui) {
 
 // --- evaluation and skills ---------------------------------------------------
 
-// The evaluator's words for the project just passed.  They are the lines the
-// last action produced, so they stay up until the next action.  Returns the
-// height used.
+// The evaluator's words for the project just passed.  Returns the height used.
 inline int drawVerdict(Ui &ui, const Rect &r) {
 	CellGrid &gr = ui.grid;
-	const std::vector<LogLine> &log = ui.game.log();
+	const std::vector<LogLine> &said = ui.game.lastEvaluation();
 	std::vector<std::pair<std::string, CellStyle> > rows;
-	for (size_t i = ui.game.lastActionStart(); i < log.size(); ++i) {
-		const std::string &t = log[i].text;
+	for (size_t i = 0; i < said.size(); ++i) {
+		const std::string &t = said[i].text;
 		if (t.find_first_not_of("-= ") == std::string::npos) continue;
 		if (t.find("$ book evaluation") != std::string::npos) continue;
 		if (t.compare(0, 3, "\xE2\x94\x80") == 0) continue; // a rule
 		std::vector<std::string> wrapped;
 		CellGrid::wrap(t, textWidth(r.w - 4), wrapped);
 		for (size_t k = 0; k < wrapped.size(); ++k)
-			rows.push_back(std::make_pair(wrapped[k], styleOf(log[i].style)));
+			rows.push_back(std::make_pair(wrapped[k], styleOf(said[i].style)));
 	}
+	if (rows.empty()) return 0;
 	const int h = std::min(r.h, static_cast<int>(rows.size()) + 2);
 	const RunRecord &rr = ui.game.record();
 	std::string tag;
@@ -607,9 +606,14 @@ inline void drawReport(Ui &ui) {
 	y = para(gr, w, y + 1, lost <= 0 ? std::string("That was the optimal line.")
 	         : fmt(lost == 1 ? "%d day went on finding out which bug was which."
 	                         : "%d days went on finding out which bug was which.", lost), CS_NORMAL);
-	if (ui.rec.bestScore > 0)
-		y = para(gr, w, y, fmt("Personal best: day %d.", ui.rec.bestScore) +
-		         (r.days < ui.rec.bestScore ? "  <- beaten" : ""), CS_DIM);
+	// The record already includes this run; the outcome says what it changed.
+	if (ui.outcome.beatBest)
+		y = para(gr, w, y, fmt("New personal best: day %d, was day %d.", r.days,
+		                       ui.outcome.previousBest), CS_ACCENT);
+	else if (ui.outcome.firstClear)
+		y = para(gr, w, y, "Your first clear. That is the one to beat.", CS_BRIGHT);
+	else if (ui.outcome.previousBest > 0)
+		y = para(gr, w, y, fmt("Personal best: day %d.", ui.outcome.previousBest), CS_DIM);
 	y = para(gr, w, y, fmt("runs %d  cleared %d  blackholed %d",
 	                       ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
 

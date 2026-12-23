@@ -54,7 +54,8 @@ struct Ui {
 	bool   forceStill = false; // --reduced-motion, --script, or the OS asks
 	int    lastGrade  = 0;
 
-	uint64_t seed = 1;
+	uint64_t   seed = 1;
+	RunOutcome outcome; // what the finished run changed in the record
 
 	// Clickable regions, rebuilt on every compose.  A click or tap is turned
 	// into the same key press the keyboard would send.
@@ -102,6 +103,7 @@ struct Ui {
 		menuIndex = 0;
 		lastGrade = 0;
 		app = APP_NONE;
+		outcome = RunOutcome();
 	}
 
 	void doAction(const Action &a) {
@@ -122,7 +124,7 @@ struct Ui {
 	}
 
 	void finishRunIntoSave() {
-		applyRun(rec, game.record());
+		outcome = applyRun(rec, game.record());
 		storeSave(loginBuf, rec);
 	}
 };
@@ -144,7 +146,10 @@ inline int textWidth(int w) { return std::min(w, 80); }
 inline int para(CellGrid &gr, const Rect &r, int y, const std::string &s,
                 CellStyle st, int indent = 0) {
 	std::vector<std::string> lines;
-	CellGrid::wrap(s, textWidth(r.w - indent), lines);
+	const int w = textWidth(r.w - indent);
+	// A line that fits keeps its spacing (tables); wrapping would collapse it.
+	if (CellGrid::visualWidth(s) <= w) lines.push_back(s);
+	else CellGrid::wrap(s, w, lines);
 	for (size_t i = 0; i < lines.size() && y < r.y + r.h; ++i)
 		gr.textClipped(r.x + indent, y++, r.w - indent, lines[i], st);
 	return y;

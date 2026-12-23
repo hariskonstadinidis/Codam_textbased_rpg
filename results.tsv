@@ -4,3 +4,6 @@ commit	agent	hypothesis	predicted	measured	kept
 -	content	libft_substr_short need 3->2 (libft double need-3)	fairness 100%	n=2000 lay-exp 70.7 coder-exp 94.5; 862488/862488 cleared	yes
 -	content	printf_int_min need back to 3 (restore need share)	risk: fairness may break (two need-3 printf bugs)	n=2000 69.1/92.9, 862488/862488; n=20000 lay-exp 68.0 coder-exp 93.4; unseen 2^40 67.7/93.7; unseen 7777777777777 67.1/93.8; stubborn/one-note <=0.12; tools >=24.1%	yes
 -	content	Lv3 command deals 3 progress (scratch engine copy, not applied)	stack penalty roughly halves, does not reverse	n=20000 coder spread 93.4 stack 88.2->89.0; lay spread 68.0 stack 64.1->65.9; fairness 862488/862488	no (proposal to orchestrator)
+3b6c31e	engine	range check in Game::apply stops out-of-range tool/skill	scratch probe FAIL->PASS; sim unchanged	before: UBSan index -1; after: 0 accepted; fast gate numbers identical; 5000 ASan fuzz runs clean	yes
+678a62b	engine	localStorage records on web survive reload	3 persistence checks FAIL->PASS; sim unchanged	3/3 FAIL->PASS (CHROME_FLAGS=--use-angle=swiftshader); loadSave reset probe FAIL->PASS; fast gate identical	yes
+f60fddd	engine	header prerequisites make 'make web' rebuild after tunables.h edit	touch rebuilds, no-op stays no-op	touch tunables.h: 1 emcc rebuild; untouched: nothing to be done	yes
