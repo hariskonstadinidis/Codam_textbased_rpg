@@ -9,3 +9,15 @@ Round 1 (see screenshots, not just code):
   page and login screen.
 - Audio generated in code, with a mute toggle.
 - "11 days" bezel, Q on web, Google Fonts request, ft_printf "even mix" text.
+
+## Retro PC direction (user request)
+The whole game is an old PC (Severance-inspired, original art, no Lumon names or
+logos). The screen is an OS desktop and every activity is a program: intra,
+terminal, mail, evaluation, skills, records, settings, readme. Mechanical
+keyboard sounds while text types, with mute and volume. Phone: one program full
+screen, frame shrinks away. Keyboard shortcuts keep working. Read the design
+research before starting.
+
+## Hooks the tests need
+`window.codamState = {phase, seed, runs, day}` kept current; touch controls in
+`#pad` or with `data-key` (1 2 3 v g s e r Enter). See tests/web/run.mjs.
