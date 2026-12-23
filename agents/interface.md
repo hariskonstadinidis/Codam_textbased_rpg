@@ -25,11 +25,18 @@ research before starting.
 ## Design decisions from research (start here)
 - Readability beats CRT: body text >=18 CSS px, <=80 columns; phone is its own
   layout (about 36 columns), not a shrunk desktop.
-- Palette: bg #06121F, text #D6F4FF, accent #5FD4F0, dim #7FA9BF, warning
-  #FFC857, error #FF8A80 (always with a symbol or word). Case cream #E8E1D0,
-  keys #2E5C8A / #1F3F66.
-- Machine: original bulky blue-and-cream terminal, two-tone keycaps, trackball.
-  No show names, logos, fonts or screens.
+- Screen palette (user decision, replaces the blue one): green phosphor. bg
+  #050B06, text #5CC868, bright #BEFFC4, amber #FFB030 for danger only (always
+  with a symbol or word). Dim text must still reach 4.5:1. No blue on screen.
+- Machine (user reference photo): white rounded outer shell, deep teal-blue
+  face, rounded glass set left, slim control panel with one small knob on the
+  right, camera dot on top, pivot knobs on the sides, low white keyboard tray
+  with teal and cyan two-tone keys and a black trackball, dark green wall.
+- Everything in the game is inside the glass: login, desktop, windows, taskbar.
+- Better ratio than the photo: glass about 4:3 and as large as possible, side
+  panel narrow, keyboard may be cropped by the bottom edge. Text stays >=18px.
+- Draw it as original art. No show names, logos, fonts or screens; do not ship
+  or trace the photo.
 - CRT: separate saved toggles for scanlines and glow; scanlines <=8%, off on
   phone; no whole-screen flicker; honour prefers-reduced-motion.
 - Phone: one program full screen, bottom taskbar, targets >=48px, deadline and
