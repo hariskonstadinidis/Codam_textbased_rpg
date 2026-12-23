@@ -200,8 +200,11 @@ inline void drawStatus(Ui &ui) {
 	ui.line(0.4f, 21.85f, ui.grid.cols() - 0.4f, 21.85f, CS_BRIGHT);
 	ui.text(2.9f, y, fmt("LV %02d", 1 + rr.projectsDone), CS_NORMAL, TEXT_LARGE);
 	ui.text(12.4f, y, fmt("XP %d/600", xp), CS_NORMAL, TEXT_LARGE);
-	const std::string mid = "Milestone 1";
-	ui.text((ui.grid.cols() - CellGrid::visualWidth(mid) * TEXT_LARGE) / 2, y, mid, CS_NORMAL, TEXT_LARGE);
+	const bool lost = g.lost();
+	const std::string mid = lost ? "!! CANNOT BE WON  [X] END IT" : "Milestone 1";
+	const float wide = CellGrid::visualWidth(mid) * TEXT_LARGE, from = (ui.grid.cols() - wide) / 2;
+	ui.text(from, y, mid, lost ? CS_ACCENT : CS_NORMAL, TEXT_LARGE);
+	if (lost) ui.hit(static_cast<int>(from) - 1, 22, static_cast<int>(wide) + 3, 2, "x");
 	const int left = g.daysLeft();
 	const std::string days = std::string(left <= 2 ? "!! " : "") +
 		fmt(left == 1 ? "%d DAY LEFT" : "%d DAYS LEFT", left);

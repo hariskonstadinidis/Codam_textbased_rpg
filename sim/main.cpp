@@ -241,6 +241,7 @@ static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient =
 	put(setup.gain, sizeof(setup.gain));
 	put(&setup.cap, sizeof(setup.cap));
 	put(&setup.telegraphs, sizeof(setup.telegraphs));
+	put(&setup.hints, sizeof(setup.hints));
 	static thread_local std::unordered_map<std::string, Action> seen;
 	const auto hit = seen.find(key);
 	if (hit != seen.end()) return hit->second;
@@ -486,10 +487,9 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 				for (int b = 0; b < g.encounter().bugCount; ++b) {
 					const BugState &bs = g.encounter().bugs[b];
 					if (bs.fixed) continue;
-					const BugDefinition &bd = bugDef(bs.def);
-					if (bd.escalates) {
+					if (bs.traits.rate) {
 						escUnfixed++;
-						escRates[escRateCount++] = bugEscalationRate(g.config(), bd);
+						escRates[escRateCount++] = bs.traits.rate;
 					}
 					if (!bs.revealed) allRevealed = false;
 				}
@@ -799,6 +799,7 @@ int main(int argc, char **argv) {
 		else if (a == "--bugs" && i + 1 < argc)     cfg.bugsPerBoard = std::atoi(argv[++i]);
 		else if (a == "--eval-pass" && i + 1 < argc) cfg.evalCostOnPass = std::atoi(argv[++i]);
 		else if (a == "--eval-fail" && i + 1 < argc) cfg.evalCostOnFail = std::atoi(argv[++i]);
+		else if (a == "--no-hints")                 cfg.valgrindHints = false;
 		else if (a == "--no-lv3")                   cfg.lv3RevealsCategory = false;
 		else if (a == "--telegraphs" && i + 1 < argc) cfg.telegraphs = std::atoi(argv[++i]) != 0;
 		else if (a == "--cap" && i + 1 < argc)      cfg.escalationCap = std::atoi(argv[++i]);
@@ -832,7 +833,7 @@ int main(int argc, char **argv) {
 				const BugDefinition &bd = bugDef(g.drawnBug(p, b));
 				std::printf("     bug%d %s %-10s %-9s %s\n", b + 1,
 				            categoryTag(bd.category), kRead[bd.readability],
-				            bd.escalates ? "SPREADS" : "-", bd.symptom);
+				            g.drawnTraits(p, b).rate ? "SPREADS" : "-", bd.symptom);
 			}
 		}
 		return 0;

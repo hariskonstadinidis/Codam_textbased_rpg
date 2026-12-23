@@ -12,11 +12,13 @@ struct Config {
 	// --- The deadline (spec 3) -------------------------------------------
 	// A property of the milestone, not of the game, so milestone 2 needs no
 	// new plumbing.  We ship milestone 1 only.
-	int  milestoneDeadline   = 12;  // days available before the black hole
+	int  milestoneDeadline   = 11;  // days available before the black hole
 	                                // 9 was too tight: it made a perfect run
 	                                // impossible on some boards.  Raised from
 	                                // 11 to 12 when three bugs were authored
-	                                // slower to fix (spec: bug stakes vary).
+	                                // slower to fix (spec: bug stakes vary),
+	                                // and back to 11 when valgrind began to
+	                                // hint at the other bug (iteration 14).
 	                                // See TUNING.md.
 
 	// --- The board (spec 4) ----------------------------------------------
@@ -31,6 +33,11 @@ struct Config {
 	// escalates.  A few bugs are authored faster (see BugDefinition), so a
 	// second, independent race-vs-slog axis exists alongside baseNeed.
 	int  escalationRate      = 1;
+
+	// valgrind watches the whole program, so whatever it is aimed at it also
+	// says whether each other bug is a memory one.  This is what makes "the
+	// likeliest command" and "the command that tells me most" differ.
+	bool valgrindHints       = true;
 
 	// --- Skills (spec 5) -------------------------------------------------
 	int  maxLevel            = 3;

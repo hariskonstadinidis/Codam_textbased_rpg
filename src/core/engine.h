@@ -48,6 +48,12 @@ public:
 	// summary screen holds the player against.
 	int  perfectDays() const { return record_.perfectDays; }
 	int  drawnBug(int project, int slot) const { return drawn_[project][slot]; }
+	const BugTraits &drawnTraits(int project, int slot) const { return traits_[project][slot]; }
+	int  redeals() const { return redeals_; }
+	// The fewest days the rest of the run can take, going only by what the
+	// player can see; and whether that is already more than there are.
+	int  minDaysLeft() const;
+	bool lost() const { return !runOver() && day_ + minDaysLeft() > cfg_.milestoneDeadline; }
 
 	// --- driving ---------------------------------------------------------
 	std::vector<Action> legalActions() const;
@@ -73,6 +79,9 @@ private:
 	void  openEncounter(int project);
 	void  applyLv3Passive();
 	void  doCommand(int tool, int bug);
+	void  hintAtOthers(int target);
+	void  warnIfLost();
+	void  dealTraits(int attempt);
 	void  escalateOthers(int spared);
 	int   needOf(const BugState &b) const;
 	// Fewest command-days to clear the remaining `n` (one entry per bug),
@@ -110,6 +119,9 @@ private:
 	std::vector<LogLine> lastEvaluation_;
 	size_t           lastActionStart_ = 0;
 	int              drawn_[8][4] = {{0}};   // bugs per project, fixed at run start
+	BugTraits        traits_[8][4];          // how each of them behaves this run
+	int              redeals_      = 0;
+	bool             lostShown_    = false;
 	int              cheatShown_   = 0;
 	int              missVariant_  = 0;
 };

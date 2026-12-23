@@ -7,6 +7,7 @@
 namespace codam {
 
 static const int kBigNumber = 1000;
+static const int kDealTries = 8;
 
 // ---------------------------------------------------------------------------
 //  Output helpers
@@ -55,6 +56,7 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	lastActionStart_ = 0;
 	cheatShown_ = 0;
 	missVariant_ = 0;
+	lostShown_ = false;
 
 	// You already survived the Piscine.  One skill is sharp. (spec 5)
 	startingSkill_ = Rng(mixSeed(seed, 0xB0D1)).roll(CAT_COUNT);
@@ -77,8 +79,35 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 		}
 	}
 
-	computePerfectLine();
+	// A deal that perfect play could not finish in time is dealt again.  The
+	// last resort, bugs that never spread, always fits (tests/fairness.cpp).
+	for (redeals_ = 0; ; ++redeals_) {
+		dealTraits(redeals_);
+		computePerfectLine();
+		if (record_.perfectDays <= cfg_.milestoneDeadline || redeals_ == kDealTries) break;
+	}
 	phase_ = PHASE_BOOT;
+}
+
+// Shuffles each project's deck of traits over the bugs drawn for it.
+void Game::dealTraits(int attempt) {
+	for (int p = 0; p < milestone1ProjectCount(); ++p) {
+		const ProjectDefinition &pd = projectDef(p);
+		std::vector<BugTraits> deck;
+		for (int i = 0; i < pd.bugPoolSize; ++i)
+			deck.push_back(writtenTraits(cfg_, bugDef(pd.bugPool[i])));
+		Rng r(mixSeed(seed_, 0x7000 + static_cast<uint64_t>(p) * 0x9E37 +
+		                     static_cast<uint64_t>(attempt) * 0x1F351));
+		for (int i = 0; i < cfg_.bugsPerBoard && !deck.empty(); ++i) {
+			const int k = r.roll(static_cast<int>(deck.size()));
+			traits_[p][i] = deck[k];
+			deck.erase(deck.begin() + k);
+			if (attempt == kDealTries) {
+				traits_[p][i].need = cfg_.progressToFix;
+				traits_[p][i].rate = 0;
+			}
+		}
+	}
 }
 
 void Game::dismissBoot()    { if (phase_ == PHASE_BOOT) phase_ = PHASE_MILESTONE_START; }
@@ -138,8 +167,8 @@ int Game::idealDaysFor(int project, const PlayerStats &st) const {
 		const BugDefinition &bd = bugDef(drawn_[project][i]);
 		if (projectDef(project).toolDisabled[bd.category]) return kBigNumber;
 		gain[i]    = st.level[bd.category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
-		escRate[i] = bd.escalates ? bugEscalationRate(cfg_, bd) : 0;
-		need[i]    = bugBaseNeed(cfg_, bd);
+		escRate[i] = traits_[project][i].rate;
+		need[i]    = traits_[project][i].need;
 	}
 	// A bug's progress-remaining never exceeds baseNeed + escalationCap, and
 	// nBucket is sized with headroom above that; eBucket exactly spans
@@ -195,7 +224,10 @@ void Game::openEncounter(int project) {
 	enc_ = EncounterState();
 	enc_.project  = project;
 	enc_.bugCount = cfg_.bugsPerBoard;
-	for (int i = 0; i < enc_.bugCount; ++i) enc_.bugs[i].def = drawn_[project][i];
+	for (int i = 0; i < enc_.bugCount; ++i) {
+		enc_.bugs[i].def    = drawn_[project][i];
+		enc_.bugs[i].traits = traits_[project][i];
+	}
 
 	const ProjectDefinition &pd = projectDef(project);
 	emitRule();
@@ -241,7 +273,7 @@ void Game::deduceCategories(BugState &b) {
 
 // How much progress this bug now demands.  Grows when it is left alone.
 int Game::needOf(const BugState &b) const {
-	return bugBaseNeed(cfg_, bugDef(b.def)) + b.extra;
+	return b.traits.need + b.extra;
 }
 
 int Game::needFor(int bugIndex) const { return needOf(enc_.bugs[bugIndex]); }
@@ -254,10 +286,10 @@ void Game::escalateOthers(int spared) {
 		if (i == spared) continue;
 		BugState &b = enc_.bugs[i];
 		if (b.fixed) continue;
-		const BugDefinition &bd = bugDef(b.def);
-		if (!bd.escalates) continue;
-		if (b.extra >= cfg_.escalationCap) continue;
-		b.extra = std::min(cfg_.escalationCap, b.extra + bugEscalationRate(cfg_, bd));
+		if (!b.traits.rate || b.extra >= cfg_.escalationCap) continue;
+		const int worse = std::min(b.traits.rate, cfg_.escalationCap - b.extra);
+		b.extra += worse;
+		record_.spreadWork += worse;
 		char line[192];
 		std::snprintf(line, sizeof(line),
 		              "!! bug %d spread while you were elsewhere. it needs %d now.",
@@ -306,6 +338,7 @@ std::vector<Action> Game::legalActions() const {
 			out.push_back(a);
 		}
 	}
+	if (lost()) { Action x; x.kind = ACT_GIVE_UP; out.push_back(x); }
 	return out;
 }
 
@@ -339,6 +372,12 @@ bool Game::apply(const Action &a) {
 			if (stats_.level[a.skill] >= cfg_.maxLevel) return false;
 			doUpgrade(a.skill);
 			return true;
+
+		case ACT_GIVE_UP:
+			if (!lost()) return false;
+			record_.gaveUp = true;
+			blackhole();
+			return true;
 	}
 	return false;
 }
@@ -360,6 +399,7 @@ void Game::doCommand(int tool, int bugIndex) {
 	emit(prompt, ST_BRIGHT);
 
 	if (bd.category == cat) {
+		record_.daysFixing += cfg_.commandCost;
 		b.revealed = true;
 		emitBlock(bd.onHit, ST_NORMAL);
 		emit(voiceOnHit(pd.voice), ST_DIM);
@@ -378,6 +418,7 @@ void Game::doCommand(int tool, int bugIndex) {
 			emit(voiceOnFix(pd.voice), ST_DIM);
 		}
 	} else {
+		record_.daysRuling += cfg_.commandCost;
 		enc_.wrongCommands++;
 		b.ruledOut[cat] = true;
 		emitBlock(toolCleanOutput(tool, missVariant_), ST_DIM);
@@ -399,12 +440,65 @@ void Game::doCommand(int tool, int bugIndex) {
 		}
 	}
 
+	if (tool == TOOL_VALGRIND && cfg_.valgrindHints) hintAtOthers(bugIndex);
 	escalateOthers(bugIndex);
 
 	if (boardClear())
 		emit("Both problems are fixed. Book the evaluation.", ST_BRIGHT);
 
 	checkDeadline();
+	warnIfLost();
+}
+
+// valgrind ran the whole program, so it has seen the other bugs too.
+void Game::hintAtOthers(int target) {
+	for (int i = 0; i < enc_.bugCount; ++i) {
+		BugState &b = enc_.bugs[i];
+		if (i == target || b.fixed || b.revealed || b.ruledOut[CAT_MEM]) continue;
+		const int cat = bugDef(b.def).category;
+		const std::string who = "bug " + std::to_string(i + 1);
+		if (cat == CAT_MEM) b.revealed = true;
+		else                { b.ruledOut[CAT_MEM] = true; deduceCategories(b); }
+		std::string line = "-> it watched the whole program: " + who + " is " +
+		                   (cat == CAT_MEM ? "" : "not ") + categoryTag(CAT_MEM);
+		if (cat != CAT_MEM && b.revealed) line += std::string(", so it is ") + categoryTag(cat);
+		emit(line + ".", ST_BRIGHT);
+	}
+}
+
+// ---------------------------------------------------------------------------
+//  Knowing when it is over
+// ---------------------------------------------------------------------------
+
+// Every number in here is on the screen, so this never gives a category away.
+int Game::minDaysLeft() const {
+	int days = 0, untouched = static_cast<int>(remaining_.size());
+	if (phase_ == PHASE_ENCOUNTER) {
+		--untouched;
+		days += cfg_.evalCostOnPass;
+		for (int i = 0; i < enc_.bugCount; ++i) {
+			const BugState &b = enc_.bugs[i];
+			if (b.fixed) continue;
+			int gain = 1;
+			for (int c = 0; c < CAT_COUNT; ++c)
+				if (b.revealed ? c == bugDef(b.def).category : !b.ruledOut[c])
+					gain = std::max(gain, progressFor(c));
+			days += (needOf(b) - b.progress + gain - 1) / gain * cfg_.commandCost;
+		}
+	}
+	const int gain = std::max(cfg_.progressAtLv1, cfg_.progressAtLv2);
+	const int bug = (cfg_.progressToFix + gain - 1) / gain * cfg_.commandCost;
+	return days + untouched * (cfg_.bugsPerBoard * bug + cfg_.evalCostOnPass);
+}
+
+void Game::warnIfLost() {
+	if (lostShown_ || !lost()) return;
+	lostShown_ = true;
+	const int need = minDaysLeft(), left = daysLeft();
+	emitRule();
+	emit("!! this run can no longer be won: at least " + std::to_string(need) +
+	     (need == 1 ? " day" : " days") + " of work, " + std::to_string(left) + " left.", ST_ACCENT);
+	emit("   play on if you like, or end it and see what the bugs were.", ST_NORMAL);
 }
 
 void Game::doEvaluate() {
@@ -437,10 +531,12 @@ void Game::doEvaluate() {
 	if (!boardClear()) {
 		day_ += cfg_.evalCostOnFail;
 		enc_.daysSpent += cfg_.evalCostOnFail;
+		record_.daysFailed += cfg_.evalCostOnFail;
 		emit(std::string(user_) + "@codam:~$ book evaluation", ST_BRIGHT);
 		emit(named(pd.evalFail), ST_ACCENT);
 		emit("-> one day gone. the bugs are still there.", ST_NORMAL);
 		checkDeadline();
+		warnIfLost();
 		return;
 	}
 
@@ -523,7 +619,7 @@ void Game::blackhole() {
 	record_.blackholed = true;
 	record_.days = day_;
 	emitRule();
-	emit("The deadline passed.", ST_ACCENT);
+	emit(record_.gaveUp ? "You stopped fighting the deadline." : "The deadline passed.", ST_ACCENT);
 	emit(user_ + " has been absorbed by the Black Hole.", ST_ACCENT);
 	phase_ = PHASE_BLACKHOLE;
 }

@@ -431,6 +431,26 @@ add('browser', 'desktop-full', DESKTOP, async b => {
   check('browser', !bad.length, 'game runs full screen', bad.join('; '));
 });
 
+for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
+  add('browser', `${view.name}-lost-run`, view, async b => {
+    await b.load(method);
+    await login(b, method, 'jdoe');
+    const offered = async () => (await b.hook()).targets.some(t => t.name === 'x');
+    const bad = [];
+    await press(b, method, step('1', 20, 8)); await press(b, method, step('v', 13, 32));
+    if (await offered()) bad.push('offers to end a run that can still be won');
+    for (let i = 0; i < 12 && !await offered(); i++) await press(b, method, step('e', 91, 32));
+    await b.save('lost');
+    if (!await offered() || await b.phase() !== 'encounter') bad.push('a lost run is not offered an end');
+    const day = (await b.hook()).day;
+    await press(b, method, step('x', 46, 23)); await sleep(900);
+    await b.save('ended');
+    if (await b.phase() !== 'blackhole' || (await b.hook()).day !== day) bad.push('ending it does not show what happened');
+    await press(b, method, step('r', 46, 23)); await sleep(500);
+    if (await b.phase() === 'blackhole') bad.push('no new run after it');
+    check('browser', !bad.length, `${view.name} lost run can be ended`, bad.join('; '));
+  });
+
 add('browser', 'desktop-desk', DESKTOP, async b => {
   await b.load();
   const names = async () => (await b.hook()).targets.map(t => t.name);

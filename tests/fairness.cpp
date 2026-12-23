@@ -1,6 +1,14 @@
-// The fairness proof: for EVERY board x starting-skill setup the content
-// tables allow, perfect play clears the milestone -- demonstrated by actually
-// playing that line through Game::apply under the real deadline.
+// The fairness proof.  A run is dealt three boards, a need and a spread for
+// every bug, and a starting skill; a deal that perfect play cannot finish in
+// time is dealt again.  This shows, for EVERY setup the content tables allow:
+//   1. what the engine calls the perfect line really is the best there is, and
+//      where it fits the deadline, playing it through Game::apply clears;
+//   2. the last-resort deal (nothing spreads) always fits, so dealing ends;
+//   3. the runs the game really deals come from this space and all fit.
+//
+// Perfect play sees a bug only as its category, need and spread, so bugs that
+// agree on all three are one kind, and each different pair of kinds is played
+// once.
 //
 // Everything is derived from the content tables (project count, pool sizes,
 // Config::bugsPerBoard), so it keeps working when the bug pool grows.
@@ -12,6 +20,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,29 +35,59 @@
 
 using namespace codam;
 
-static const long long kReplayAll    = 1000000; // replay every setup up to here
+static const long long kReplayAll    = 3000000; // replay every setup up to here
 static const long long kEnumerateAll = 20000000;
 static const long long kSample       = 200000;
 
 static Config cfg;
-static std::vector<std::vector<std::vector<int> > > boards; // [project][board] = bug ids
+struct Slot {
+	int def, need, rate;
+	bool calm() const { return need == cfg.progressToFix && rate == 0; }
+	bool operator<(const Slot &o) const { return key() < o.key(); }
+	bool operator==(const Slot &o) const { return key() == o.key(); }
+	int key() const { return bugDef(def).category * 10000 + need * 100 + rate; }
+};
+typedef std::vector<Slot> Board;
+static std::vector<std::vector<Board> > boards; // [project][board], one per pair of kinds
 static Game blank;
 
 static int levelIndex(const PlayerStats &s) {
 	return (s.level[0] - 1) + cfg.maxLevel * ((s.level[1] - 1) + cfg.maxLevel * (s.level[2] - 1));
 }
 
-static void combos(const ProjectDefinition &pd, int from, std::vector<int> &cur,
-                   std::vector<std::vector<int> > &out) {
+// Every choice of bugs with every way to deal them traits from the deck.
+static void combos(const ProjectDefinition &pd, int from, unsigned dealt, Board &cur,
+                   std::set<Board> &out) {
 	if (static_cast<int>(cur.size()) == cfg.bugsPerBoard) {
-		out.push_back(cur);
+		Board b = cur;
+		std::sort(b.begin(), b.end());
+		out.insert(b);
 		return;
 	}
-	for (int i = from; i < pd.bugPoolSize; ++i) {
-		cur.push_back(pd.bugPool[i]);
-		combos(pd, i + 1, cur, out);
-		cur.pop_back();
+	for (int i = from; i < pd.bugPoolSize; ++i)
+		for (int k = 0; k < pd.bugPoolSize; ++k) {
+			if (dealt & (1u << k)) continue;
+			const BugTraits t = writtenTraits(cfg, bugDef(pd.bugPool[k]));
+			cur.push_back(Slot{pd.bugPool[i], t.need, t.rate});
+			combos(pd, i + 1, dealt | (1u << k), cur, out);
+			cur.pop_back();
+		}
+}
+
+static void deal(Game &g, int p, const Board &b) {
+	for (size_t i = 0; i < b.size(); ++i) {
+		g.drawn_[p][i]       = b[i].def;
+		g.traits_[p][i].need = b[i].need;
+		g.traits_[p][i].rate = b[i].rate;
 	}
+}
+
+static Board dealtBoard(const Game &g, int p) {
+	Board b;
+	for (int i = 0; i < cfg.bugsPerBoard; ++i)
+		b.push_back(Slot{g.drawn_[p][i], g.traits_[p][i].need, g.traits_[p][i].rate});
+	std::sort(b.begin(), b.end());
+	return b;
 }
 
 static std::string describe(const std::vector<int> &pick, int skill) {
@@ -56,7 +95,9 @@ static std::string describe(const std::vector<int> &pick, int skill) {
 	for (size_t p = 0; p < pick.size(); ++p) {
 		s += std::string("; ") + projectDef(static_cast<int>(p)).id + " [";
 		for (size_t i = 0; i < boards[p][pick[p]].size(); ++i)
-			s += std::string(i ? ", " : "") + bugDef(boards[p][pick[p]][i]).id;
+			s += std::string(i ? ", " : "") + bugDef(boards[p][pick[p]][i].def).id +
+			     " need " + std::to_string(boards[p][pick[p]][i].need) +
+			     " spread " + std::to_string(boards[p][pick[p]][i].rate);
 		s += "]";
 	}
 	return s;
@@ -84,8 +125,10 @@ int main(int argc, char **argv) {
 	boards.resize(projects);
 	long long product = CAT_COUNT, boardStates = 0, unbeatable = 0, disagree = 0;
 	for (int p = 0; p < projects; ++p) {
-		std::vector<int> cur;
-		combos(projectDef(p), 0, cur, boards[p]);
+		std::set<Board> kinds;
+		Board cur;
+		combos(projectDef(p), 0, 0, cur, kinds);
+		boards[p].assign(kinds.begin(), kinds.end());
 		product *= static_cast<long long>(boards[p].size());
 		table[p].assign(boards[p].size(), std::vector<BoardPlan>(levelStates));
 		for (size_t b = 0; b < boards[p].size(); ++b) {
@@ -96,7 +139,7 @@ int main(int argc, char **argv) {
 				Game g = blank;
 				g.cfg_.milestoneDeadline = 1000; // the board alone, not the run
 				g.stats_ = st;
-				for (int i = 0; i < cfg.bugsPerBoard; ++i) g.drawn_[p][i] = boards[p][b][i];
+				deal(g, p, boards[p][b]);
 				g.phase_ = PHASE_PROJECT_SELECT;
 				g.clearLog();
 				Action a; a.kind = ACT_SELECT_PROJECT; a.project = p;
@@ -117,7 +160,7 @@ int main(int argc, char **argv) {
 				}
 			}
 		}
-		std::printf("  %-14s %d boards x %d skill states\n", projectDef(p).id,
+		std::printf("  %-14s %d kinds of board x %d skill states\n", projectDef(p).id,
 		            static_cast<int>(boards[p].size()), levelStates);
 	}
 
@@ -126,7 +169,7 @@ int main(int argc, char **argv) {
 	const long long total = enumerate ? product : kSample;
 	const long long replayStride = product <= kReplayAll ? 1 : std::max(1LL, total / kSample);
 
-	std::atomic<long long> next(0), failures(0), replayed(0), cleared(0);
+	std::atomic<long long> next(0), failures(0), replayed(0), cleared(0), redealt(0), calmSeen(0);
 	std::mutex lock;
 	std::map<int, long long> slack;
 	std::vector<std::string> examples;
@@ -153,15 +196,19 @@ int main(int argc, char **argv) {
 				st.level[skill] = 2;
 				const RunPlan plan = planRun(cfg, board, st, (1u << projects) - 1, cfg.upgradesOffered);
 				mine[cfg.milestoneDeadline - plan.days]++;
+				bool calm = true;
+				for (int p = 0; p < projects; ++p)
+					for (const Slot &s : boards[p][pick[p]]) calm = calm && s.calm();
+				if (calm) calmSeen++;
 				bool ok = plan.days <= cfg.milestoneDeadline;
+				if (!ok && !calm) { redealt++; continue; } // the game deals this one again
 
 				if (ok && n % replayStride == 0) {
 					Game g = blank;
 					g.clearLog();
 					g.startingSkill_ = skill;
 					g.stats_ = st;
-					for (int p = 0; p < projects; ++p)
-						for (int i = 0; i < cfg.bugsPerBoard; ++i) g.drawn_[p][i] = boards[p][pick[p]][i];
+					for (int p = 0; p < projects; ++p) deal(g, p, boards[p][pick[p]]);
 					g.dismissBoot();
 					g.beginMilestone();
 					size_t up = 0;
@@ -206,29 +253,33 @@ int main(int argc, char **argv) {
 	for (size_t j = 0; j < pool.size(); ++j) pool[j].join();
 
 	// Step 3: the game really deals from the space that was just proven.
-	long long dealt = 0, dealBad = 0;
-	for (int i = 0; i < 3000; ++i) {
+	long long dealt = 0, dealBad = 0, again = 0;
+	for (int i = 0; i < 30000; ++i) {
 		Game g;
 		g.startRun("proof", (1ull << 50) + static_cast<uint64_t>(i) * 104729ull, cfg);
 		std::vector<int> pick(projects, -1);
 		for (int p = 0; p < projects; ++p) {
-			std::vector<int> d(g.drawn_[p], g.drawn_[p] + cfg.bugsPerBoard);
-			for (size_t b = 0; b < boards[p].size(); ++b)
-				if (std::is_permutation(d.begin(), d.end(), boards[p][b].begin())) pick[p] = static_cast<int>(b);
+			const Board d = dealtBoard(g, p);
+			const std::vector<Board>::const_iterator at =
+				std::lower_bound(boards[p].begin(), boards[p].end(), d);
+			if (at != boards[p].end() && *at == d) pick[p] = static_cast<int>(at - boards[p].begin());
 		}
 		dealt++;
+		if (g.redeals()) again++;
 		if (std::count(pick.begin(), pick.end(), -1)) { dealBad++; continue; }
 		auto board = [&](int p, const PlayerStats &s) -> const BoardPlan & {
 			return table[p][pick[p]][levelIndex(s)];
 		};
 		const RunPlan plan = planRun(cfg, board, g.stats(), (1u << projects) - 1, cfg.upgradesOffered);
-		if (plan.days != g.perfectDays()) dealBad++;
+		if (plan.days != g.perfectDays() || plan.days > cfg.milestoneDeadline) dealBad++;
 	}
 
-	std::printf("  product %lld setups (boards x starting skill): %s, %lld replayed through "
-	            "Game::apply, %lld cleared\n",
+	std::printf("  product %lld setups (kinds of board x starting skill): %s, %lld fit %d days and "
+	            "%lld of them cleared through Game::apply; %lld are dealt again\n",
 	            product, enumerate ? "ALL enumerated" : "SAMPLED (every board proven per skill state above)",
-	            replayed.load(), cleared.load());
+	            replayed.load(), cfg.milestoneDeadline, cleared.load(), redealt.load());
+	std::printf("  last-resort deals that fit: all %lld checked; real runs dealt again: %lld/%lld\n",
+	            calmSeen.load(), again, dealt);
 	std::printf("  days to spare under perfect play:");
 	for (std::map<int, long long>::const_iterator it = slack.begin(); it != slack.end(); ++it)
 		std::printf("  %d:%.2f%%", it->first, 100.0 * it->second / total);
@@ -237,7 +288,7 @@ int main(int argc, char **argv) {
 	            unbeatable, boardStates, disagree, dealBad, dealt, failures.load());
 	for (size_t i = 0; i < examples.size(); ++i) std::printf("  FAILS: %s\n", examples[i].c_str());
 
-	const bool ok = !failures && !unbeatable && !disagree && !dealBad;
+	const bool ok = !failures && calmSeen && !unbeatable && !disagree && !dealBad;
 	std::printf("fairness %s deadline=%d\n", ok ? "ok" : "BROKEN", cfg.milestoneDeadline);
 	return ok ? 0 : 1;
 }

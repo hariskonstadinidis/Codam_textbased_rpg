@@ -78,14 +78,20 @@ struct BugDefinition {
 	int         escalationRate = 0;
 };
 
-// A bug's base difficulty in progress units, before escalation.
-inline int bugBaseNeed(const Config &cfg, const BugDefinition &bd) {
-	return bd.baseNeed > 0 ? bd.baseNeed : cfg.progressToFix;
-}
+// How a bug behaves this run, as opposed to what it is.  The need and spread
+// written on a project's bugs are a deck: every run deals them out again, so
+// the labels on the screen say nothing about the category.  (They used to: a
+// player who learned them won 99.5% of runs.  TUNING.md, iteration 13.)
+struct BugTraits {
+	int need = 2; // progress to fix it, before it spreads
+	int rate = 0; // how much worse per turn spent elsewhere; 0 = never spreads
+};
 
-// How much worse an escalating bug gets per turn spent elsewhere.
-inline int bugEscalationRate(const Config &cfg, const BugDefinition &bd) {
-	return bd.escalationRate > 0 ? bd.escalationRate : cfg.escalationRate;
+inline BugTraits writtenTraits(const Config &cfg, const BugDefinition &bd) {
+	BugTraits t;
+	t.need = bd.baseNeed > 0 ? bd.baseNeed : cfg.progressToFix;
+	if (bd.escalates) t.rate = bd.escalationRate > 0 ? bd.escalationRate : cfg.escalationRate;
+	return t;
 }
 
 struct ProjectDefinition {
@@ -111,6 +117,7 @@ struct ToolDefinition {
 
 struct BugState {
 	int  def       = 0;      // index into the bug table
+	BugTraits traits;        // dealt at the start of the run
 	int  progress  = 0;
 	int  extra     = 0;      // extra progress this bug has grown to need
 	bool fixed     = false;
@@ -152,6 +159,12 @@ struct RunRecord {
 	// GAME_DESIGN_AUDIT.md, trait 3.
 	int         maxExtraPerProject[8] = {0};
 	int         projectsDone          = 0;
+	// Where the days went; together they are `days`.
+	int         daysFixing  = 0;     // the command found its bug
+	int         daysRuling  = 0;     // the command only ruled something out
+	int         daysFailed  = 0;     // evaluations booked too early
+	int         spreadWork  = 0;     // extra work from bugs left to spread
+	bool        gaveUp      = false; // ended by the player once it was lost
 };
 
 enum Phase {
@@ -178,7 +191,8 @@ enum ActionKind {
 	ACT_SELECT_PROJECT,
 	ACT_COMMAND,     // tool + bug
 	ACT_EVALUATE,
-	ACT_UPGRADE      // skill
+	ACT_UPGRADE,     // skill
+	ACT_GIVE_UP      // only once the run is lost
 };
 
 struct Action {

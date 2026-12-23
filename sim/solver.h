@@ -45,6 +45,7 @@ struct SolverSetup {
 	int    escalated[kMaxBugs];
 	int    cap;
 	bool   telegraphs;
+	bool   hints;                   // valgrind also tests the other bugs for Memory
 };
 
 using StateVec = std::array<int, SolverSetup::kMaxBugs>;
@@ -112,6 +113,29 @@ private:
 		}
 	}
 
+	// What valgrind says about bugs j, j+1, ... other than its target.
+	double hinted(const StateVec &r, const StateVec &e, const StateVec &m, int target, int j) {
+		while (j < s_.bugCount && (j == target || r[j] <= 0)) ++j;
+		if (j >= s_.bugCount) return value(r, e, m);
+		const double p = marginal(j, CAT_MEM, m);
+		double v = 0.0;
+		if (p > 0.0) {
+			StateVec nm = m;
+			nm[j] = 1 << CAT_MEM;
+			v += p * hinted(r, e, nm, target, j + 1);
+		}
+		if (p < 1.0) {
+			StateVec nm = m;
+			nm[j] = m[j] & ~(1 << CAT_MEM);
+			v += (1.0 - p) * hinted(r, e, nm, target, j + 1);
+		}
+		return v;
+	}
+
+	double after(int tool, int target, const StateVec &r, const StateVec &e, const StateVec &m) {
+		return s_.hints && tool == TOOL_VALGRIND ? hinted(r, e, m, target, 0) : value(r, e, m);
+	}
+
 	void enumerate(const StateVec &r, const StateVec &e, const StateVec &m,
 	               std::vector<ActionValue> &out) {
 		for (int b = 0; b < s_.bugCount; ++b) {
@@ -124,14 +148,14 @@ private:
 					nr[b] = std::max(0, r[b] - s_.gain[t]);
 					nm[b] = (1 << t);            // it matched: category known
 					escalate(b, nr, ne);
-					v += ph * value(nr, ne, nm);
+					v += ph * after(t, b, nr, ne, nm);
 				}
 				if (ph < 1.0) {
 					StateVec nr = r, ne = e, nm = m;
 					nm[b] = m[b] & ~(1 << t);    // it did not: category ruled out
 					if (nm[b] == 0) continue;    // unreachable, weight is zero
 					escalate(b, nr, ne);
-					v += (1.0 - ph) * value(nr, ne, nm);
+					v += (1.0 - ph) * after(t, b, nr, ne, nm);
 				}
 				ActionValue a; a.bug = b; a.tool = t; a.days = v;
 				out.push_back(a);
@@ -171,14 +195,14 @@ inline SolverSetup setupFor(const Game &g, bool readsSymptoms) {
 			q[bd.category] = 1.0;
 		}
 		for (int c = 0; c < CAT_COUNT; ++c) s.q[b][c] = q[c];
-		s.escalationRate[b] = bd.escalates ? bugEscalationRate(g.config(), bd) : 0;
+		s.escalationRate[b] = e.bugs[b].traits.rate;
 		s.escalated[b] = e.bugs[b].extra;
-		s.need[b] = std::max(0, bugBaseNeed(g.config(), bd) + e.bugs[b].extra
-		                        - e.bugs[b].progress);
+		s.need[b] = std::max(0, g.needFor(b) - e.bugs[b].progress);
 	}
 	for (int c = 0; c < CAT_COUNT; ++c) s.gain[c] = g.progressFor(c);
 	s.cap        = g.config().escalationCap;
 	s.telegraphs = g.config().telegraphs;
+	s.hints      = g.config().valgrindHints;
 	return s;
 }
 

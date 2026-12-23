@@ -527,7 +527,24 @@ days, so a deal over the deadline has to be redrawn.
 
 ---
 
-## Current baseline — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
+## Iteration 14 — iteration 13 applied to the game
+
+- **Labels are dealt, not owned.** `Game::dealTraits` shuffles each project's
+  needs and spreads over its bugs every run. A unit test checks that every label
+  carries the same category mix as its project.
+- **valgrind hints at the other bug** (`Config::valgrindHints`, `--no-hints`).
+- **Deadline 12 -> 11**, because the hint made the game easier.
+- **A deal over the deadline is dealt again**: 27 of 30 000 real runs. After
+  eight tries nothing spreads; all 648 such deals fit 11 days.
+- **A lost run says so** (`Game::minDaysLeft`, from visible numbers only) and can
+  be ended. 100 000 random runs check that a run called lost is never cleared.
+
+Predicted lay-expert 65.5, coder-expert 91.3. Measured (n = 20 000): 63.4 and 91.4;
+on unseen seeds 63.4 and 91.2. All inside the bands.
+
+---
+
+## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool
 are in iteration 11; the other columns have not been re-measured.

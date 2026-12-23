@@ -44,7 +44,8 @@ const char *categoryName(int c) {
 //   the machine / files / outside-> strace
 static const ToolDefinition kTools[TOOL_COUNT] = {
 	{"valgrind", "Check memory",
-	 "Watches what the program borrows and whether it gives it back."},
+	 "Watches what the program borrows and whether it gives it back. Whichever "
+	 "bug you aim at, it also says whether the other one is Memory."},
 	{"gdb", "Step through the code",
 	 "Stops the program mid-thought and asks it what it thinks it is doing."},
 	{"strace", "Watch the machine",
@@ -201,9 +202,12 @@ const char *voiceOnFix(Voice v) {
 //
 //  Balance of tiers is a tuned number, not an accident -- see TUNING.md.
 //
-//  Three bugs (one per project) end each initializer with `, 0, 2`: the
+//  The need and spread written on a bug are not its own: they go into the
+//  project's deck and every run deals them out again (Game::dealTraits).
+//
+//  Two bugs per project end each initializer with `, 0, 2`: the
 //  first 0 leaves baseNeed at the milestone default, the 2 makes them
-//  escalate twice as fast as the default rate -- one turn of neglect
+//  spread twice as fast as the default rate -- one turn of neglect
 //  already maxes them out, instead of two.  A "fast" escalator and a
 //  "slow" one now read as genuinely different threats, not just present
 //  vs absent -- see GAME_DESIGN_AUDIT.md, trait 1.

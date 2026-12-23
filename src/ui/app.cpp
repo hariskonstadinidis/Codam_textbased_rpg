@@ -392,6 +392,12 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 	if (c == 'n') { ui.set.muted = !ui.set.muted; ui.set.store(); return true; }
 	if (!hasDesktop(p)) return false;
 	const bool wide = !ui.narrow();
+	if (c == 'x' && ui.game.lost()) { // from any window
+		Action a; a.kind = ACT_GIVE_UP;
+		ui.doAction(a);
+		ui.menu = 0;
+		return true;
+	}
 	if (wide && ui.menu) {
 		const int n = static_cast<int>(menuItems(ui, ui.menu).size());
 		if (k.up || k.down) { ui.menuPos = (ui.menuPos + (k.down ? 1 : n - 1)) % n; return true; }

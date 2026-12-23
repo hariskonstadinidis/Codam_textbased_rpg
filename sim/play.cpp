@@ -7,6 +7,7 @@
 //
 // Actions:  1 2 3   choose a project or upgrade        e   book the evaluation
 //           v1 g2 s1   run valgrind / gdb / strace at bug N
+//           x       end a run that can no longer be won
 //
 // A session file is just the seed, the login and the actions so far, so any
 // run can be replayed exactly.
@@ -52,12 +53,21 @@ static void screen(const Game &g) {
 				            projectDef(r.projectOrder[i]).name, r.daysPerProject[i],
 				            r.perfectPerProject[i], r.gradePerProject[i]);
 		}
+		std::printf("days: %d fixing, %d ruling out, %d failed evaluations; spreading added %d work\n",
+		            r.daysFixing, r.daysRuling, r.daysFailed, r.spreadWork);
+		const EncounterState &e = g.encounter();
+		if (r.blackholed && e.project >= 0 && !e.passed)
+			for (int i = 0; i < e.bugCount; ++i)
+				std::printf("  %s bug %d was %s%s: %s\n", projectDef(e.project).name, i + 1,
+				            categoryTag(bugDef(e.bugs[i].def).category), e.bugs[i].fixed ? " (fixed)" : "",
+				            bugDef(e.bugs[i].def).symptom);
 		std::printf("the best possible line this run was day %d\n", r.perfectDays);
 		return;
 	}
 	std::printf("day %d/%d   %d day(s) left   %d project(s) left\n",
 	            std::min(g.day() + 1, g.deadline()), g.deadline(), g.daysLeft(),
 	            static_cast<int>(g.projectsRemaining().size()));
+	if (g.lost()) std::printf("!! THIS RUN CAN NO LONGER BE WON.  x=end it\n");
 	std::printf("skills:");
 	for (int c = 0; c < CAT_COUNT; ++c)
 		std::printf("  %s %s Lv%d (%s finds %d progress)", categoryTag(c), categoryName(c),
@@ -115,9 +125,9 @@ static void screen(const Game &g) {
 					if (!b.ruledOut[c]) std::printf(" %s", categoryTag(c));
 				std::printf("\n");
 			}
-			if (!b.fixed && bd.escalates && g.config().telegraphs) {
+			if (!b.fixed && b.traits.rate && g.config().telegraphs) {
 				const bool capped = b.extra >= g.config().escalationCap;
-				const bool fast = bugEscalationRate(g.config(), bd) >= g.config().escalationCap;
+				const bool fast = b.traits.rate >= g.config().escalationCap;
 				std::printf("    %s\n", capped ? "!! spreading -- as bad as it gets"
 				            : fast ? "!! spreads FAST if you work elsewhere"
 				                   : "!! spreads if you work elsewhere");
@@ -141,7 +151,9 @@ static bool act(Game &g, const std::string &s) {
 	if (s.empty()) return false;
 	const bool number = s.size() == 1 && s[0] >= '1' && s[0] <= '9';
 	const size_t n = number ? static_cast<size_t>(s[0] - '1') : 0;
-	if (g.phase() == PHASE_PROJECT_SELECT) {
+	if (s == "x") {
+		a.kind = ACT_GIVE_UP;
+	} else if (g.phase() == PHASE_PROJECT_SELECT) {
 		if (!number || n >= g.projectsRemaining().size()) return false;
 		a.kind = ACT_SELECT_PROJECT;
 		a.project = g.projectsRemaining()[n];

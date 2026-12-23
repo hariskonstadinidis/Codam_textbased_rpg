@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -134,7 +135,7 @@ static void testPhases() {
 static void testCommands() {
 	Game g;
 	CHECK(findBoard([](const Game &x) {
-		return x.stats().level[category(x, 0)] == 1 && !bugDef(x.encounter().bugs[0].def).escalates;
+		return x.stats().level[category(x, 0)] == 1 && !x.encounter().bugs[0].traits.rate;
 	}, g));
 	const int cat = category(g, 0);
 	CHECK(g.apply(act(ACT_COMMAND, cat, 0)));
@@ -162,9 +163,9 @@ static void testCommands() {
 
 static void testEscalation() {
 	Game g;
-	CHECK(findBoard([](const Game &x) { return bugDef(x.encounter().bugs[1].def).escalates; }, g));
+	CHECK(findBoard([](const Game &x) { return x.encounter().bugs[1].traits.rate > 0; }, g));
 	const int base = g.needFor(1);
-	const int rate = bugEscalationRate(g.config(), bugDef(g.encounter().bugs[1].def));
+	const int rate = g.encounter().bugs[1].traits.rate;
 	CHECK(g.apply(act(ACT_COMMAND, wrongTool(g, 0), 0)));
 	CHECK(g.needFor(1) == base + std::min(rate, g.config().escalationCap));
 	for (int i = 0; i < 6 && g.day() < g.deadline() - 1; ++i)
@@ -174,7 +175,7 @@ static void testEscalation() {
 	Config off;
 	off.telegraphs = false;
 	Game h;
-	CHECK(findBoard([](const Game &x) { return bugDef(x.encounter().bugs[1].def).escalates; }, h, off));
+	CHECK(findBoard([](const Game &x) { return x.encounter().bugs[1].traits.rate > 0; }, h, off));
 	const int before = h.needFor(1);
 	h.apply(act(ACT_COMMAND, wrongTool(h, 0), 0));
 	CHECK(h.needFor(1) == before);
@@ -278,6 +279,111 @@ static void testUpgrades() {
 	if (g.phase() == PHASE_UPGRADE) CHECK(!g.apply(act(ACT_UPGRADE, 0, 0, 0, sk)));
 }
 
+// The labels a player sees must not say what kind of bug it is.
+static void testTraits() {
+	std::map<std::string, std::vector<int> > seen; // project + label -> categories
+	int redealt = 0;
+	const int runs = 6000;
+	for (uint64_t s = 0; s < runs; ++s) {
+		Game g, h;
+		g.startRun("jdoe", s, Config());
+		h.startRun("jdoe", s, Config());
+		if (g.redeals()) ++redealt;
+		if (g.perfectDays() > g.deadline()) CHECK(false); // every deal can be won
+		for (int p = 0; p < milestone1ProjectCount(); ++p)
+			for (int b = 0; b < 2; ++b) {
+				const BugTraits &t = g.drawnTraits(p, b), &u = h.drawnTraits(p, b);
+				if (t.need != u.need || t.rate != u.rate) CHECK(false); // a seed is a run
+				std::vector<int> &n = seen[std::to_string(p) + "/" + std::to_string(t.need) + "/" + std::to_string(t.rate)];
+				n.resize(CAT_COUNT);
+				n[bugDef(g.drawnBug(p, b)).category]++;
+			}
+	}
+	CHECK(seen.size() == 12); // calm, slow, fast and long, in all three projects
+	for (std::map<std::string, std::vector<int> >::const_iterator it = seen.begin(); it != seen.end(); ++it) {
+		int pool[CAT_COUNT] = {0, 0, 0}, total = 0;
+		const ProjectDefinition &pd = projectDef(it->first[0] - '0');
+		for (int i = 0; i < pd.bugPoolSize; ++i) pool[bugDef(pd.bugPool[i]).category]++;
+		for (int c = 0; c < CAT_COUNT; ++c) total += it->second[c];
+		for (int c = 0; c < CAT_COUNT; ++c) // the same mix as the project itself
+			CHECK(std::abs(static_cast<double>(it->second[c]) / total -
+			               static_cast<double>(pool[c]) / pd.bugPoolSize) < 0.07);
+	}
+	CHECK(redealt < runs / 100);
+
+	// A deadline nothing fits still deals, with bugs that never spread.
+	Config tight;
+	tight.milestoneDeadline = 2;
+	Game g;
+	g.startRun("jdoe", 1, tight);
+	for (int p = 0; p < milestone1ProjectCount(); ++p)
+		for (int b = 0; b < 2; ++b)
+			CHECK(g.drawnTraits(p, b).rate == 0 && g.drawnTraits(p, b).need == tight.progressToFix);
+}
+
+static void testValgrindHint() {
+	// Aimed at one bug, it names the other if that is Memory...
+	Game g;
+	CHECK(findBoard([](const Game &x) { return category(x, 0) != CAT_MEM && category(x, 1) == CAT_MEM; }, g));
+	const int need = g.needFor(1);
+	CHECK(g.apply(act(ACT_COMMAND, TOOL_VALGRIND, 0)));
+	CHECK(g.encounter().bugs[0].ruledOut[CAT_MEM] && g.encounter().bugs[1].revealed);
+	CHECK(g.encounter().bugs[1].progress == 0 && g.needFor(1) >= need); // a hint, not a fix
+	CHECK(g.encounter().wrongCommands == 1 && g.day() == 1);
+	// ...and rules it out if not, on a hit as well as a miss.
+	Game h;
+	CHECK(findBoard([](const Game &x) { return category(x, 0) == CAT_MEM && category(x, 1) != CAT_MEM; }, h));
+	Game quiet = h;
+	CHECK(h.apply(act(ACT_COMMAND, TOOL_VALGRIND, 0)));
+	CHECK(h.encounter().bugs[1].ruledOut[CAT_MEM] && !h.encounter().bugs[1].revealed);
+	// With one more type out of the way, elimination names it.
+	Game m;
+	CHECK(findBoard([](const Game &x) { return category(x, 0) == CAT_RUN && category(x, 1) == CAT_RUN; }, m));
+	m.apply(act(ACT_COMMAND, TOOL_STRACE, 1));
+	CHECK(!m.encounter().bugs[1].revealed);
+	m.apply(act(ACT_COMMAND, TOOL_VALGRIND, 0));
+	CHECK(m.encounter().bugs[1].revealed);
+	// The other commands say nothing about it.
+	quiet.apply(act(ACT_COMMAND, TOOL_GDB, 0));
+	for (int c = 0; c < CAT_COUNT; ++c) CHECK(!quiet.encounter().bugs[1].ruledOut[c]);
+	Config off;
+	off.valgrindHints = false;
+	Game n;
+	CHECK(findBoard([](const Game &x) { return category(x, 0) != CAT_MEM && category(x, 1) == CAT_MEM; }, n, off));
+	n.apply(act(ACT_COMMAND, TOOL_VALGRIND, 0));
+	CHECK(!n.encounter().bugs[1].revealed);
+}
+
+static void testLostRun() {
+	Game g = fresh(5);
+	CHECK(g.minDaysLeft() == 6 && !g.lost());       // three projects, two bugs, a day each
+	CHECK(!g.apply(act(ACT_GIVE_UP)));              // not while it can be won
+	g.apply(act(ACT_SELECT_PROJECT));
+	g.apply(act(ACT_COMMAND, wrongTool(g, 0), 0));
+	int guard = 0;
+	while (!g.lost() && ++guard < 20) {
+		CHECK(g.day() + g.minDaysLeft() <= g.deadline());
+		CHECK(!g.apply(act(ACT_GIVE_UP)));
+		g.apply(act(ACT_EVALUATE));
+	}
+	CHECK(g.lost() && !g.runOver() && g.day() < g.deadline());
+	bool said = false, offered = false;
+	for (size_t i = 0; i < g.log().size(); ++i)
+		said = said || g.log()[i].text.find("no longer be won") != std::string::npos;
+	const std::vector<Action> legal = g.legalActions();
+	for (size_t i = 0; i < legal.size(); ++i) offered = offered || legal[i].kind == ACT_GIVE_UP;
+	CHECK(said && offered);
+	const int day = g.day();
+	CHECK(g.apply(act(ACT_GIVE_UP)));
+	CHECK(g.phase() == PHASE_BLACKHOLE && g.record().blackholed && g.record().gaveUp);
+	CHECK(g.record().days == day);
+	CHECK(g.record().daysRuling == 1 && g.record().daysFailed == day - 1 && g.record().daysFixing == 0);
+	CHECK(!g.apply(act(ACT_GIVE_UP)));
+	SaveRecord r;
+	applyRun(r, g.record());
+	CHECK(r.runs == 1 && r.blackholed == 1); // it counts, so quitting hides nothing
+}
+
 static void testSaves() {
 	CHECK(sanitiseUser("../../etc/passwd") == "etcpasswd");
 	CHECK(sanitiseUser("") == "student");
@@ -314,6 +420,9 @@ int main() {
 	testEvaluate();
 	testRunAndDeadline();
 	testUpgrades();
+	testTraits();
+	testValgrindHint();
+	testLostRun();
 	testSaves();
 	std::printf("unit: %d checks, %d failed\n", g_checks, g_fails);
 	return g_fails ? 1 : 0;

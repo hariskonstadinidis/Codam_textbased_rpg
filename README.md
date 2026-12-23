@@ -47,7 +47,13 @@ or an embedded preview may not allow it, and then the game stays in the page.
 
 Every command costs one day. So does a failed evaluation. A command that finds
 nothing is not a failure — it rules a category out, and the game says so in
-plain language underneath the real tool output.
+plain language underneath the real tool output. `valgrind` watches the whole
+program, so it also says whether the *other* bug is Memory.
+
+How long a bug takes and whether it spreads are dealt again every run, so the
+labels never give its category away. When the numbers on the screen show that a
+run can no longer be won, the game says so and `X` ends it. Losing shows what
+the bugs were and where the days went.
 
 **You do not need to know what valgrind is.** Half of the symptoms are written in
 everyday words that match the words on the buttons; the other half are technical
@@ -55,7 +61,7 @@ or honestly ambiguous. Every category carries a text tag and a distinct shape,
 and a wrong command tells you what it eliminated. Knowing the tools saves you
 days; it is never required. That claim is [measured in simulation](TUNING.md): a
 modelled player who reads only the everyday symptoms, and plays the rest
-optimally, clears the milestone 68% of the time. It has not been tested on
+optimally, clears the milestone 63% of the time. It has not been tested on
 people.
 
 ## What is where
@@ -83,7 +89,7 @@ Every balance number lives in `src/core/tunables.h`. The harness takes the
 interesting ones as flags so you can re-measure before committing to a change:
 
 ```
-./codam-sim --deadline 12 --telegraphs 0 --bugs 3 --no-lv3
+./codam-sim --deadline 12 --telegraphs 0 --bugs 3 --no-lv3 --no-hints
 ./codam-sim --dump 7          # what seed 7 actually deals
 ./codam --seed 7 --script '21gsse321gse111gve' --report
 ```
@@ -95,8 +101,9 @@ normal launch; add `--frames N` to make it exit by itself.
 
 Honestly judged against twelve traits, with numbers, in
 **[TUNING.md](TUNING.md)**. The short version: fairness is verified (a player
-who knows every category clears all 862 488 possible board and starting-skill
-setups), autopilot is punished,
+who knows every category can clear every run the game deals: all 1 314 144
+different setups are checked, and one that needs more than 11 days is dealt
+again), autopilot is punished,
 all three commands get used — and the weakest trait is per-turn decision
 density.
 

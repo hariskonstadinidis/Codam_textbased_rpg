@@ -18,6 +18,7 @@ int main(int argc, char **argv) {
 	g.startRun("jdoe", seed, cfg);
 	g.dismissBoot();
 	g.beginMilestone();
+	const Game start = g;
 
 	std::map<std::pair<int, int>, BoardPlan> memo;
 	auto board = [&](int p, const PlayerStats &st) -> const BoardPlan & {
@@ -25,12 +26,8 @@ int main(int argc, char **argv) {
 		auto it = memo.find(key);
 		if (it != memo.end()) return it->second;
 		// Open the project on a private copy and raise it to `st` by hand.
-		Config open = cfg;
-		open.milestoneDeadline = 1000;
-		Game h;
-		h.startRun("jdoe", seed, open);
-		h.dismissBoot();
-		h.beginMilestone();
+		Game h = start;
+		const_cast<Config &>(h.config()).milestoneDeadline = 1000;
 		for (int c = 0; c < CAT_COUNT; ++c) const_cast<PlayerStats &>(h.stats()).level[c] = st.level[c];
 		Action a; a.kind = ACT_SELECT_PROJECT; a.project = p;
 		h.apply(a);

@@ -61,6 +61,7 @@ int main(int argc, char **argv) {
 		Game g;
 		g.startRun("jdoe", rng.next(), cfg);
 		int step = 0;
+		bool wasLost = false;
 		g.dismissBoot();
 		g.beginMilestone();
 		for (; !g.runOver(); ++step) {
@@ -83,7 +84,7 @@ int main(int argc, char **argv) {
 			if (rng.roll(10) == 0) { // anything, legal or not (indices in range)
 				wild = true;
 				a = Action();
-				a.kind    = static_cast<ActionKind>(rng.roll(4));
+				a.kind    = static_cast<ActionKind>(rng.roll(5));
 				a.tool    = rng.roll(TOOL_COUNT);
 				a.bug     = rng.roll(7) - 2;
 				a.project = rng.roll(projectCount() + 2) - 1;
@@ -93,6 +94,8 @@ int main(int argc, char **argv) {
 			const bool accepted = g.apply(a);
 			if (!accepted) INVARIANT(wild && snap(g) == before);
 
+			wasLost = wasLost || g.lost();
+			INVARIANT(g.day() + g.minDaysLeft() >= before.day);
 			INVARIANT(g.day() >= before.day && g.day() <= g.deadline());
 			for (int c = 0; c < CAT_COUNT; ++c)
 				INVARIANT(g.stats().level[c] >= 1 && g.stats().level[c] <= cfg.maxLevel);
@@ -111,8 +114,10 @@ int main(int argc, char **argv) {
 			if (g.log().size() > 200) g.clearLog();
 		}
 		steps += step;
+		INVARIANT(g.record().daysFixing + g.record().daysRuling + g.record().daysFailed == g.record().days);
 		if (g.record().cleared) {
 			wins++;
+			INVARIANT(!wasLost); // "can no longer be won" is never wrong
 			// Nobody beats the perfect line.
 			if (stock) INVARIANT(g.record().days >= g.perfectDays());
 		} else {
