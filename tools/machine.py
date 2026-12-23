@@ -76,12 +76,12 @@ RUBBER = material("rubber", "#0B1012", 0.45)
 BLACK = material("black", "#0A0A0A", 0.33)
 KNOB = material("knob", "#14191B", 0.4)
 GLASSM = material("glass", "#020403", 0.2)
-KEY = material("key", "#FFFFFF", 0.38, coat=0.12, shine=0.3)
+KEY = material("key", "#FFFFFF", 0.5, coat=0.0, shine=0.12)
 at = KEY.node_tree.nodes.new("ShaderNodeVertexColor")  # caps are shaded by hand, below
 at.layer_name = "cap"
 KEY.node_tree.links.new(at.outputs["Color"], KEY.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
 WELL = material("well", "#01141B", 0.8, shine=0.05)
-INK = material("ink", "#F3EEDC", 0.6)
+INK = material("ink", "#F1F2DE", 0.8, shine=0.0)
 INKD = material("inkdark", "#052429", 0.6)
 LED = material("led", "#4BE04B", 0.3, emit=("#74FF38", 1.0))
 
@@ -215,7 +215,7 @@ def label(text, frame, dx, dy, size, mat):
         cu.font = FONT
     cu.materials.append(mat)
     ob = bpy.data.objects.new("label", cu)
-    ob.matrix_world = frame @ Matrix.Translation((dx / 100, dy / 100, 0)) @ Matrix.Diagonal((1.14, 1, 1, 1))
+    ob.matrix_world = frame @ Matrix.Translation((dx / 100, dy / 100, 0)) @ Matrix.Diagonal((1.12, 1.28, 1, 1))
     scene.collection.objects.link(ob)
 
 
@@ -247,8 +247,8 @@ CAP = [(0, -1, 5, "low"), (0.8, 4, 5.5, "low"), (3.6, 16, 6, "side"), (6.6, KEYH
        (7.7, KEYH - 0.8, 7, "rim"), (8.3, KEYH - 0.1, 7, "rim"), (9.1, KEYH, 6.8, "top"),
        (11, KEYH - 0.6, 6, "top"), (14.5, KEYH - 1.3, 4.5, "top")]
 SHADES = {  # bluer than they come out: the lamps are warm
-    False: {"low": "#053643", "side": "#07586E", "rim": "#62BCCB", "top": "#067189"},
-    True: {"low": "#1A8D92", "side": "#38B8BE", "rim": "#DEFFFF", "top": "#74D6E2"},
+    False: {"low": "#04333C", "side": "#07586A", "rim": "#5CC4D0", "top": "#067A8E"},
+    True: {"low": "#2AA5A0", "side": "#52CCC6", "rim": "#DEFFFF", "top": "#84E2E6"},
 }
 
 
@@ -288,8 +288,8 @@ def key(x, y, w, h, text, light):
         add("arrow", me, ink, top)
     elif "\n" in text:
         a, b = text.split("\n")
-        label(a, top, 0, 8, 18, ink)
-        label(b, top, 0, -8.5, 20, ink)
+        label(a, top, 0, 9.5, 16.5, ink)
+        label(b, top, 0, -10.5, 18, ink)
     else:
         label(text, top, 0, 0, 31 if len(text) == 1 else 20 if light else 16, ink)
     KEYPARTS.extend((row, ob) for ob in [body] + list(scene.collection.objects)[first:])

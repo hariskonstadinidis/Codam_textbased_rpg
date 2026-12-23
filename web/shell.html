@@ -31,6 +31,7 @@
   .desk .room.crop{justify-content:flex-start}
   .desk .face{background:none; padding:0}
   .desk .glass{position:absolute; left:calc(218px*var(--s)); top:calc(55px*var(--s)); width:calc(1226px*var(--s)); height:calc(576px*var(--s)); padding:0; border-radius:calc(150px*var(--s)); background:radial-gradient(ellipse at 50% 50%,rgba(40,130,55,.17),transparent 70%); box-shadow:none; display:flex; align-items:center; justify-content:center}
+  .desk .screen{position:relative; top:calc(5px*var(--s))}
   .desk .plate{position:absolute; left:0; right:0; top:calc(666px*var(--s) - 9px); font-size:11px; line-height:18px; height:18px}
 
   /* the LED's glow, and the desk's shadow */
@@ -93,7 +94,7 @@
   // How much room the machine leaves for the screen: [width, height, on a desk].
   // On a desk the whole machine is shown, unless that would make a line of text
   // shorter than 14px; then the front of the keyboard runs off the page.
-  var TEXT_W = 1023, TEXT_H = 499, LINE = 19.2;
+  var TEXT_W = 1080, TEXT_H = 510, LINE = 20.4;
   function codamRoom() {
     var w = window.innerWidth, h = window.innerHeight;
     var desk = w >= 900 && h >= 500;

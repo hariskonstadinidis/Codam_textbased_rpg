@@ -1,19 +1,15 @@
 # assets
 
-`DejaVuSansMono.ttf` is the reference face for the terminal grid: it carries the
-box-drawing and geometric glyphs (`─ │ ┌ █ ░ ◆ ▲ ●`) the whole UI is built from.
+`JetBrainsMono-Medium.ttf` and `JetBrainsMono-Bold.ttf` are the text of the
+terminal, cut down with fontTools to the characters the game draws: ASCII, `·`,
+`—`, arrows and U+2500-25CF. Rules, meters, icons and headlines are drawn by the
+game itself (`src/ui/app.cpp`, `src/ui/art.h`).
 
-It is vendored so that `make web` can embed it into the WebAssembly build, and so
-a fresh clone renders correctly without installing anything. The native build
-prefers this copy and falls back to common system paths (see `loadTerminalFont`
-in `src/ui/app.cpp`), so any monospace face with box-drawing glyphs will do.
+They are vendored so that `make web` can embed them and a fresh clone renders
+correctly without installing anything; the native build falls back to common
+system paths (see `loadTerminalFont` in `src/ui/app.cpp`).
 
-Licence: DejaVu Fonts, a permissive Bitstream Vera derivative — see
-`DejaVuSansMono.LICENSE.txt`.
-
-`DejaVuSansMono-Bold.ttf` is the bold weight of the same family (same licence),
-cut down with fontTools to the characters the game draws: ASCII, `·`, `—`, arrows
-and U+2500-25CF.
+Licence: see `JetBrainsMono.LICENSE.txt`.
 
 `machine.webp`, `machine-keys.webp` and `machine-keys.json` are the computer
 around the screen, the same keyboard with its keys pressed, and where each key

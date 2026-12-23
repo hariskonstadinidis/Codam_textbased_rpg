@@ -12,6 +12,7 @@
 
 #include "../core/engine.h"
 #include "../core/save.h"
+#include "art.h"
 #include "cellgrid.h"
 #include "platform.h"
 #include "settings.h"
@@ -24,6 +25,17 @@ enum App { APP_NONE, APP_MAIL, APP_README, APP_SETTINGS, APP_RECORDS,
            APP_INTRA, APP_TERMINAL, APP_EVALUATION, APP_SKILLS };
 
 struct Rect { int x, y, w, h; };
+
+// What does not fit a grid of characters -- pictures, headlines, ruled lines --
+// is laid over it, in the same units (cells across, rows down) but at any point.
+enum DrawKind { D_TEXT, D_BIG, D_SPRITE, D_LINE, D_DASH, D_FILL };
+struct Draw {
+	DrawKind      kind;
+	float         x, y, w, h;
+	CellStyle     style;
+	std::string   text;
+	const Sprite *art;
+};
 
 struct Ui {
 	Game        game;
@@ -60,14 +72,37 @@ struct Ui {
 	// Clickable regions, rebuilt on every compose.  A click or tap is turned
 	// into the same key press the keyboard would send.
 	std::vector<Target> targets;
+	std::vector<Draw>   over; // drawn above the grid, in order
 
-	Ui() : grid(92, 26) {}
+	Ui() : grid(90, 25) {}
 
 	bool still() const { return forceStill || set.reducedMotion; }
 	bool narrow() const { return grid.cols() < 60; }
+	// How many cells wide a square one row high is.
+	float rowCells() const { return narrow() ? 2.0f : 1.7f; }
 
 	void hit(int x, int y, int w, int h, const char *key) {
 		targets.push_back(Target{key, x, y, w, h});
+	}
+	void text(float x, float y, const std::string &s, CellStyle st) {
+		over.push_back(Draw{D_TEXT, x, y, 0, 1, st, s, nullptr});
+	}
+	// Pixel letters `h` rows tall.
+	void big(float x, float y, float h, const std::string &s, CellStyle st) {
+		over.push_back(Draw{D_BIG, x, y, 0, h, st, s, nullptr});
+	}
+	void art(const Sprite &a, float x, float y, float w, CellStyle st) {
+		over.push_back(Draw{D_SPRITE, x, y, w, 0, st, "", &a});
+	}
+	void line(float x0, float y0, float x1, float y1, CellStyle st, bool dashed = false) {
+		over.push_back(Draw{dashed ? D_DASH : D_LINE, x0, y0, x1 - x0, y1 - y0, st, "", nullptr});
+	}
+	void frame(float x0, float y0, float x1, float y1, CellStyle st) {
+		line(x0, y0, x1, y0, st); line(x0, y1, x1, y1, st);
+		line(x0, y0, x0, y1, st); line(x1, y0, x1, y1, st);
+	}
+	void area(float x, float y, float w, float h, CellStyle st) {
+		over.push_back(Draw{D_FILL, x, y, w, h, st, "", nullptr});
 	}
 	void hit(const Rect &r, const char *key) { hit(r.x, r.y, r.w, r.h, key); }
 

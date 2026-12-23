@@ -20,7 +20,7 @@ from PIL import Image, ImageFilter
 
 W, H = 1672, 941
 GLASS = (831, 343, 613, 288)  # centre x, y, half width, half height
-TEXT = (318, 93, 1023, 499)   # x, y, w, h: 92 x 26 cells
+TEXT = (290, 93, 1080, 510)   # x, y, w, h: 90 x 25 cells
 
 
 def rbox(x, y, cx, cy, hw, hh, r, barrel=0.0, taper=0.0):
@@ -172,11 +172,15 @@ def dress(rgb, part, x, y, tex):
 
     # Shell: soft unevenness, orange peel, pits; darker towards the desk.
     times(shell, 1 + 0.008 * tex["mottle"] + 0.015 * tex["peel"] - 0.32 * tex["pits"] + 0.16 * tex["pitlit"])
-    times(shell, (1 - 0.26 * smooth(893, 936, y)) * (1 - 0.14 * smooth(70, 12, y)))
+    times(shell, 1 - 0.24 * bell(y, 672, 14) * smooth(1500, 1380, np.abs(2 * (x - GLASS[0]))))
+    plus(shell, 0.08 * smooth(904, 934, y), (1.0, 0.88, 0.62))
+    plus(shell, 0.20 * bell(inner, 5, 3) * smooth(886, 896, y), (1.0, 0.95, 0.85))
+    plus(shell, 0.09 * bell(inner, 4, 1.6), (1.0, 0.95, 0.88))
+    times(shell, 1.04 * (1 - 0.20 * smooth(893, 930, y)) * (1 - 0.14 * smooth(70, 12, y)))
     plus(shell, 0.16 * bell(inner, 5, 2.2) * smooth(430, 640, y) * smooth(690, 672, y), (1.0, 0.95, 0.85))
     times(shell, 1 - 0.75 * bell(inner, 0, 2.2) + 0.2 * bell(inner, 6, 2.6))
     times(shell, 1 - 0.18 * smooth(1360, 1490, x) * bell(y, 640, 60))
-    out[shell] *= np.array([0.975, 1.005, 1.055])
+    out[shell] *= np.array([0.970, 1.022, 1.060])
     plus(shell, 0.13 * bell(d_shell(x, y), -10, 4) * smooth(330, 60, y), (0.9, 0.93, 0.95))
     knob = (part == 0) & (np.abs(x - GLASS[0]) > 700) & (np.abs(y - 339) < 85)
     out[knob] = 0.35 * out[knob] + 0.65 * lum[knob][:, None] * np.array((0.95, 1.0, 0.98))
@@ -184,8 +188,9 @@ def dress(rgb, part, x, y, tex):
     times(knob & back, 0.35)
 
     # Panels: grain that shows in the light, and a bright bead round the glass.
-    out[teal & (y > 676)] *= np.array((0.85, 1.18, 1.16))
-    lit = np.clip(0.55 + 2.2 * lum, 0, 1.4)
+    out[teal & (y > 676)] *= np.array((0.70, 1.28, 1.18))
+    times(teal, 1 + 0.17 * smooth(690, 640, y))
+    lit = np.clip(0.55 + 2.2 * lum, 0, 1.4) * (1 - 0.6 * smooth(660, 690, y))
     times(teal, 1 + 0.13 * lit * tex["leather"] + 0.015 * tex["mottle"])
     plus(teal, 0.075 * lit * np.clip(tex["spark"] - 1.5, 0, 2), (0.6, 1.0, 1.05))
     times(teal, 1 - 0.7 * bell(inner, 0, 2.4))
@@ -220,6 +225,12 @@ def dress(rgb, part, x, y, tex):
         pane += (light * (1 - 0.04 * lines))[..., None] * np.array(colour)
     cover = smooth(0.6, -0.6, dg)[..., None]
     out = out * (1 - cover) + pane * cover
+
+    # The lamps are warm; paint is not.
+    pale = smooth(0.28, 0.6, out[key][:, 1])[:, None]
+    out[key] *= np.array((0.84, 1.08, 1.17)) * (1 - pale) + np.array((1.06, 1.05, 1.12)) * pale
+    ink = (part == 0) & (dt < 0) & (lum > 0.4)
+    out[ink] *= np.array((0.98, 1.05, 1.18))
 
     # Caps and ball: only enough to stop them looking computed.
     times(key, 1 + 0.007 * tex["mottle"] + 0.012 * tex["peel"])

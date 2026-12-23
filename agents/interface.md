@@ -26,7 +26,7 @@ research before starting.
 - Readability beats CRT: <=80 columns; phone text >=18 CSS px; phone is its own
   layout (about 36 columns), not a shrunk desktop.
 - Screen palette (user decision, replaces the blue one): green phosphor. bg
-  #050B06, text #A6F4A0, bright #C6FFB8, amber #FFBE1C for danger only (always
+  #050B06, text #9EF082, bright #BAFC9A, amber #FFBC0A for danger only (always
   with a symbol or word). Dim text must still reach 4.5:1. No blue on screen.
 - Machine (second user reference, replaces the first): one moulded cream shell,
   teal funnel bezel, wide bulging glass, ribbed side knobs, button and LED on the
@@ -37,7 +37,13 @@ research before starting.
   (`LAMPS`), not a haze. Knobs stand in front of the shell and show their backs.
 - The drawn keyboard follows the player: held keys stay down, clicks tap a key.
 - Everything in the game is inside the glass: login, desktop, windows, taskbar.
-- On a desk the grid is always 92x26 and scales with the machine; lines never
+- Desktop screen (third user reference): numbered tabs on top; campus, network,
+  student, level and skills on the left; one program framed in dashes with plus
+  corners; footer with archive, manual, settings, sound, day. Everything shown is
+  real: laptops and level count passed projects, EXP is this run's grades, skills
+  are the game's three. Pictures and headlines are pixel art in `src/ui/art.h`,
+  laid over the grid with `Ui::text/big/art/line/frame/area`.
+- On a desk the grid is always 90x25 and scales with the machine; lines never
   go below 14.6px, the front of the keyboard is cropped first.
 - Draw it as original art. No show names, logos, fonts or screens; do not ship
   or trace the photo.
