@@ -201,7 +201,8 @@ inline void drawStatus(Ui &ui) {
 	ui.text(2.9f, y, fmt("LV %02d", 1 + rr.projectsDone), CS_NORMAL, TEXT_LARGE);
 	ui.text(12.4f, y, fmt("XP %d/600", xp), CS_NORMAL, TEXT_LARGE);
 	const bool lost = g.lost();
-	const std::string mid = lost ? "!! CANNOT BE WON  [X] END IT" : "Milestone 1";
+	const std::string mid = lost ? "!! CANNOT BE WON  [X] END IT"
+	                      : g.firstFree() ? "Milestone 1 + make -j" : "Milestone 1";
 	const float wide = CellGrid::visualWidth(mid) * TEXT_LARGE, from = (ui.grid.cols() - wide) / 2;
 	ui.text(from, y, mid, lost ? CS_ACCENT : CS_NORMAL, TEXT_LARGE);
 	if (lost) ui.hit(static_cast<int>(from) - 1, 22, static_cast<int>(wide) + 3, 2, "x");

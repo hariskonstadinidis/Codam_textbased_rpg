@@ -520,14 +520,14 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 		case PHASE_ENCOUNTER: {
 			const EncounterState &e = ui.game.encounter();
 			if (k.left || k.right) {
-				for (int b = 0; b < e.bugCount; ++b) {
-					const int cand = (ui.targetBug + 1 + b) % e.bugCount;
+				for (int b = 0; b < ui.game.openBugs(); ++b) {
+					const int cand = (ui.targetBug + 1 + b) % ui.game.openBugs();
 					if (!e.bugs[cand].fixed) { ui.targetBug = cand; break; }
 				}
 			}
 			for (size_t i = 0; i < k.chars.size(); ++i) {
 				const char c = static_cast<char>(::tolower(k.chars[i]));
-				if (c >= '1' && c <= '0' + e.bugCount) {
+				if (c >= '1' && c <= '0' + ui.game.openBugs()) {
 					const int b = c - '1';
 					if (!e.bugs[b].fixed) ui.targetBug = b;
 				} else if (c == 'v' || c == 'g' || c == 's') {

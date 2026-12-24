@@ -592,6 +592,42 @@ other strategies nothing: they rarely or never buy Lv3.
 
 ---
 
+## Iteration 16 — links, a bonus part, and advice that is true
+
+Chosen from the director audit (option C) by what measured best; applied.
+
+- **Links** (`Config::linkPercent`, 60%): one bug hides the other or helps it.
+- **Advice**: six Libft and ft_printf symptoms were rewritten so the bugs a
+  beginner cannot read follow the mix the project screen shows. A unit test
+  holds this.
+- **Bonus part** (`Config::bonusPart`): an optional third bug for 125/125, which
+  used to mean "no wrong command". The first one earns `make -j`.
+
+What the bonus should pay was tried in the scratch model first. One more skill
+level: not worth its days (0-11% taken, no gain). Of three permanent flags,
+`make -j` was always better than "bugs never spread" and "misses are free", so
+offering all three would have been a false choice. A bonus bug that needs 3
+instead of 2: almost never worth it. Always taking the bonus is ruinous.
+
+`codam-sim`, n = 20 000 for the first and last row, 3 000 for the others:
+
+| rules | lay-expert | lay-trusting | coder-expert | DECISION, lay-trusting |
+| --- | --- | --- | --- | --- |
+| iteration 14 | 63.4 | - | 91.4 | - |
+| + true advice | 66.6 | 69.8 | 92.9 | 21.0 |
+| + links | 66.5 | 70.5 | 92.3 | 22.9 |
+| + bonus part | 69.0 | 74.4 (n = 3 000) | 93.6 | 22.9 |
+
+`lay-trusting` is new: a lay-expert who goes by the project's advertised mix.
+A lay-expert who ignores it still has 10.6% `DECISION`. The experts do the bonus
+on 12-17% of the projects where it can earn `make -j`. Project order now matters
+in 50% of runs (45% before). Unseen seeds: 68.9 and 93.7.
+
+The fairness proof groups boards that take the same days at every skill state:
+784 080 setups, all checked, every dealt run winnable without a bonus part.
+
+---
+
 ## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool

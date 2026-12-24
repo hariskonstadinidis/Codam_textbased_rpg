@@ -319,8 +319,9 @@ inline void drawIntra(Ui &ui) {
 	const bool wide = !ui.narrow();
 	const Rect r = window(ui, windowRect(ui), wide ? "Projects" : "projects");
 	// A second run skips the mail, so the first choice repeats what it said.
-	const bool fresh = ui.game.record().projectsDone == 0;
-	const std::string sharp = std::string("Your ") + toolCommand(ui.game.startingSkill()) + " starts at Lv2.";
+	const bool free = ui.game.firstFree();
+	const bool fresh = ui.game.record().projectsDone == 0 || free;
+	const std::string sharp = free ? "make -j: first command free." : std::string("Your ") + toolCommand(ui.game.startingSkill()) + " starts at Lv2.";
 	int y;
 	if (wide) {
 		y = pageHead(ui, r, "PICK A PROJECT");
@@ -395,6 +396,39 @@ inline void drawIntra(Ui &ui) {
 
 // --- terminal ----------------------------------------------------------------
 
+// The one line under a bug that says what it does if you leave it: spread,
+// and hide or help the other bug.  Empty for a bug that just sits there.
+struct BugNote { std::string text; CellStyle style; };
+
+inline BugNote bugNote(const Ui &ui, int index, int iw) {
+	const Config &cfg = ui.game.config();
+	const BugState &b = ui.game.encounter().bugs[index];
+	BugNote n = {"", CS_ACCENT};
+	if (b.fixed) return n;
+	const std::string other = ui.game.encounter().bugCount == 2 ? fmt("BUG %d", 2 - index) : "the rest";
+	const Link link = b.traits.link;
+	const bool spreads = b.traits.rate && cfg.telegraphs;
+	const bool capped = b.extra >= cfg.escalationCap, fast = b.traits.rate >= cfg.escalationCap;
+	if (spreads && link != LINK_NONE)
+		n.text = std::string(capped ? (iw >= 28 ? "!! at its worst, " : "!! worst, ")
+		                     : fast ? (iw >= 28 ? "!! spreads FAST, " : "!! FAST, ") : "!! spreads, ") +
+		         (link == LINK_HIDES ? "hides " : "helps ") + other;
+	else if (link == LINK_HIDES)
+		n.text = "!! hides " + other + (iw >= 28 ? " until fixed" : "");
+	else if (link == LINK_HELPS) {
+		n.text = "fixing it helps " + other;
+		n.style = CS_BRIGHT;
+	} else if (spreads) {
+		if (iw >= 40) n.text = capped ? "!! spreading -- as bad as it gets"
+		                     : fast ? "!! spreads FAST if you work elsewhere"
+		                            : "!! spreads if you work elsewhere";
+		else n.text = capped ? "!! as bad as it gets"
+		            : fast ? "!! spreads FAST if left" : "!! spreads if left";
+		if (capped) n.style = CS_DIM;
+	}
+	return n;
+}
+
 // One bug on the board.  Returns the height used.
 inline int bugPanelHeight(const Ui &ui, int index, int w) {
 	const BugDefinition &bd = bugDef(ui.game.encounter().bugs[index].def);
@@ -403,8 +437,7 @@ inline int bugPanelHeight(const Ui &ui, int index, int w) {
 	std::vector<std::string> lines;
 	CellGrid::wrap(bd.symptom, w - 4, lines);
 	// frame, could-be, progress, and a warning line only where there is one
-	const bool warns = !b.fixed && b.traits.rate && ui.game.config().telegraphs;
-	return static_cast<int>(lines.size()) + (warns ? 5 : 4);
+	return static_cast<int>(lines.size()) + (bugNote(ui, index, w - 4).text.empty() ? 4 : 5);
 }
 
 inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
@@ -426,7 +459,8 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 	// Selection is carried by the border plus a marker and a word -- never by
 	// colour alone.
 	gr.box(r.x, r.y, r.w, r.h, selected ? CS_BRIGHT : CS_GHOST,
-	       (selected ? "\xE2\x96\xB6 " : "") + fmt("BUG %d", index + 1),
+	       (selected ? "\xE2\x96\xB6 " : "") +
+	       (index == e.bugCount ? std::string("BONUS PART") : fmt("BUG %d", index + 1)),
 	       selected ? CS_BRIGHT : CS_DIM, tag, b.revealed ? CS_BRIGHT : CS_DIM);
 
 	const int iw = r.w - 4;
@@ -437,8 +471,8 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 		gr.textClipped(r.x + 2, row, iw, lines.empty() ? "" : lines[0], CS_GHOST);
 		return;
 	}
-	const bool warns = !b.fixed && b.traits.rate && ui.game.config().telegraphs;
-	const int tail = warns ? 4 : 3; // rows under the symptom, with the frame
+	const BugNote note = bugNote(ui, index, iw);
+	const int tail = note.text.empty() ? 3 : 4; // rows under the symptom, with the frame
 	for (size_t i = 0; i < lines.size() && row < r.y + r.h - tail; ++i)
 		gr.textClipped(r.x + 2, row++, iw, lines[i], b.fixed ? CS_GHOST : CS_NORMAL);
 
@@ -459,20 +493,7 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 	}
 	++row;
 
-	if (warns) {
-		const bool capped = b.extra >= ui.game.config().escalationCap;
-		// A bug that maxes out in one turn of neglect reads as a different
-		// kind of threat than one that gives you two.
-		const bool fast = b.traits.rate >= ui.game.config().escalationCap;
-		const char *msg;
-		if (iw >= 40) msg = capped ? "!! spreading -- as bad as it gets"
-		                  : fast ? "!! spreads FAST if you work elsewhere"
-		                         : "!! spreads if you work elsewhere";
-		else msg = capped ? "!! as bad as it gets"
-		         : fast ? "!! spreads FAST if left" : "!! spreads if left";
-		gr.textClipped(r.x + 2, row, iw, msg, capped ? CS_DIM : CS_ACCENT);
-		++row;
-	}
+	if (!note.text.empty()) gr.textClipped(r.x + 2, row++, iw, note.text, note.style);
 
 	int cx = gr.text(r.x + 2, row, "progress ", b.fixed ? CS_GHOST : CS_DIM);
 	gr.bar(cx, row, std::max(need, 2), std::min(b.progress, need),
@@ -495,8 +516,9 @@ inline void drawTool(Ui &ui, const Rect &r, int t) {
 	       toolCommand(t), dead ? CS_GHOST : CS_BRIGHT);
 	const int iw = r.w - 2;
 	const std::string tag = std::string(categoryTag(t)) + " " + categoryGlyph(t);
+	const bool free = ui.game.firstFree() && ui.game.encounter().commandsRun == 0;
 	const std::string eff = pd.toolDisabled[t] ? "no code here"
-	                      : outOfDays ? "no days left"
+	                      : outOfDays ? "no days left" : free ? "FREE: make -j"
 	                      : fmt("Lv%d \xE2\x86\x92 %d", ui.game.stats().level[t],
 	                            ui.game.progressFor(t));
 	const CellStyle es = dead ? CS_GHOST : ui.game.stats().level[t] >= 2 ? CS_BRIGHT : CS_DIM;
@@ -505,14 +527,14 @@ inline void drawTool(Ui &ui, const Rect &r, int t) {
 		CellGrid::wrap(toolLabel(t), iw, label);
 		for (int i = 0; i < static_cast<int>(label.size()) && i < r.h - 3; ++i)
 			gr.textClipped(r.x + 1, r.y + 1 + i, iw, label[i], dead ? CS_GHOST : CS_NORMAL);
-		if (t == TOOL_VALGRIND && ui.game.config().valgrindHints && label.size() == 1 && r.h >= 5)
+		if (t == TOOL_VALGRIND && ui.game.config().valgrindHints && !ui.game.encounter().bonusOpen && label.size() == 1 && r.h >= 5)
 			gr.textClipped(r.x + 1, r.y + 2, iw, "+ hint on other", dead ? CS_GHOST : CS_DIM);
-		const std::string brief = pd.toolDisabled[t] ? "no code" : outOfDays ? "no days"
+		const std::string brief = pd.toolDisabled[t] ? "no code" : outOfDays ? "no days" : free ? "FREE"
 			: fmt("Lv%d\xE2\x86\x92%d", ui.game.stats().level[t], ui.game.progressFor(t));
 		gr.textClipped(r.x + 1, r.y + r.h - 2, iw, tag + " " + brief, es);
 	} else {
 		// Half a phone wide: the box title already names the command.
-		const std::string brief = pd.toolDisabled[t] ? "no code" : outOfDays ? "no days"
+		const std::string brief = pd.toolDisabled[t] ? "no code" : outOfDays ? "no days" : free ? "FREE"
 			: fmt("Lv%d\xE2\x86\x92%d", ui.game.stats().level[t], ui.game.progressFor(t));
 		gr.textClipped(r.x + 1, r.y + 1, iw, tag + " " + (iw >= 18 ? eff : brief), es);
 	}
@@ -528,7 +550,7 @@ inline void drawEvaluate(Ui &ui, const Rect &r) {
 	       r.w >= 16 ? "[E] evaluate" : "E evaluate",
 	       clear ? CS_BRIGHT : CS_NORMAL);
 	const int iw = r.w - 2;
-	const char *note = clear ? (iw >= 15 ? "all fixed: pass" : "all fixed") : iw >= 18 ? "a day, if it fails"
+	const char *note = clear ? (ui.game.bonusDone() ? "now: 125/125" : "now: 100/100") : iw >= 18 ? "a day, if it fails"
 	                                                          : "fail: -1 day";
 	if (r.h >= 4) {
 		gr.textClipped(r.x + 1, r.y + 1, iw, "Book it", clear ? CS_BRIGHT : CS_NORMAL);
@@ -540,19 +562,22 @@ inline void drawEvaluate(Ui &ui, const Rect &r) {
 
 inline void drawTerminal(Ui &ui) {
 	const ProjectDefinition &pd = projectDef(ui.game.encounter().project);
-	const std::string aim = fmt("aiming at BUG %d", ui.targetBug + 1);
+	const bool bonus = ui.game.encounter().bonusOpen;
+	const std::string aim = bonus ? "both fixed" : fmt("aiming at BUG %d", ui.targetBug + 1);
 	Rect r = window(ui, windowRect(ui), std::string(ui.narrow() ? "terminal  ~/" : "Terminal  ~/") + pd.id,
 	                ui.narrow() ? "" : aim, CS_BRIGHT);
-	const int n = ui.game.encounter().bugCount;
+	// The bonus part takes the place of the two bugs that are done.
+	const int from = bonus ? ui.game.encounter().bugCount : 0;
+	const int n = bonus ? 1 : ui.game.encounter().bugCount;
 	// A wide screen has the days in its footer and the skills at its side.
 	int y = ui.narrow() ? drawDeadline(ui, r, r.y) : r.y;
 
 	if (ui.narrow()) {
 		// One bug per row, then what happened, then four thumb-sized buttons.
 		int h[4], total = 0;
-		for (int i = 0; i < n; ++i) total += h[i] = bugPanelHeight(ui, i, r.w);
+		for (int i = 0; i < n; ++i) total += h[i] = bugPanelHeight(ui, from + i, r.w);
 		for (int i = 0; i < n; ++i) {
-			drawBugPanel(ui, Rect{r.x, y, r.w, h[i]}, i);
+			drawBugPanel(ui, Rect{r.x, y, r.w, h[i]}, from + i);
 			y += h[i];
 		}
 		const int by = r.y + r.h - 6;
@@ -570,9 +595,9 @@ inline void drawTerminal(Ui &ui) {
 	r.w += 2;
 	const int pw = r.w / n;
 	int ph = 0;
-	for (int i = 0; i < n; ++i) ph = std::max(ph, bugPanelHeight(ui, i, pw));
+	for (int i = 0; i < n; ++i) ph = std::max(ph, bugPanelHeight(ui, from + i, pw));
 	for (int i = 0; i < n; ++i)
-		drawBugPanel(ui, Rect{r.x + i * pw, y, i == n - 1 ? r.w - i * pw : pw, ph}, i);
+		drawBugPanel(ui, Rect{r.x + i * pw, y, i == n - 1 ? r.w - i * pw : pw, ph}, from + i);
 	y += ph;
 
 	const int by = r.y + r.h - 5;
@@ -806,10 +831,12 @@ inline void drawReadme(Ui &ui) {
 	int y = para(gr, r, r.y, "You fight your projects with debugging commands, and your "
 	             "deadline is your health bar.", CS_BRIGHT);
 	const int gap = 1;
-	y = para(gr, r, y + 1, "Every project hides " + bugsPhrase(ui.game.config()) + " and shows you the symptoms. Pick a "
-	         "bug, run the command that finds that kind of bug, then book the evaluation. "
-	         "You do not need to know what valgrind is: a command that finds nothing tells "
-	         "you what it ruled out. valgrind also says if the other bug is Memory.", CS_NORMAL);
+	y = para(gr, r, y + 1, "Every project hides " + bugsPhrase(ui.game.config()) + ". Read the symptoms, run the "
+	         "command that finds that kind of bug, then book the evaluation. A command that "
+	         "finds nothing rules that kind out. valgrind also says if the other bug is Memory.",
+	         CS_NORMAL);
+	y = para(gr, r, y, "Both fixed: 100/100. The bonus part makes it 125, and the first one earns "
+	         "make -j: the first command in every later project is free.", CS_NORMAL);
 	if (!ui.narrow()) {
 		y = para(gr, r, y + 1, "[1][2] aim at a bug  [V] valgrind  [G] gdb  [S] strace", CS_DIM);
 		y = para(gr, r, y, "[E] evaluate: passes a clean board, costs a day if a bug is left", CS_DIM);
@@ -836,16 +863,18 @@ inline void centred(Ui &ui, int y, const std::string &t, CellStyle s) {
 inline int drawLeftovers(Ui &ui, const Rect &r) {
 	CellGrid &gr = ui.grid;
 	const EncounterState &e = ui.game.encounter();
-	std::vector<std::vector<std::string> > lines(e.bugCount);
+	// Lost on the bonus part: that is the bug worth showing.
+	const int from = e.bonusOpen ? e.bugCount : 0, to = ui.game.openBugs();
+	std::vector<std::vector<std::string> > lines(to);
 	int h = 2;
-	for (int i = 0; i < e.bugCount; ++i) {
+	for (int i = from; i < to; ++i) {
 		CellGrid::wrap(bugDef(e.bugs[i].def).symptom, r.w - 4, lines[i]);
 		h += 1 + static_cast<int>(lines[i].size());
 	}
 	gr.box(r.x, r.y, r.w, h, CS_DIM, ui.narrow() ? projectDef(e.project).name
 	       : std::string("WHAT WAS WRONG WITH ") + projectDef(e.project).name, CS_BRIGHT);
 	int y = r.y + 1;
-	for (int i = 0; i < e.bugCount; ++i) {
+	for (int i = from; i < to; ++i) {
 		const BugState &b = e.bugs[i];
 		const int c = bugDef(b.def).category;
 		gr.text(r.x + 2, y, fmt(r.w < 33 ? "%d " : "BUG %d ", i + 1) + categoryTag(c) + " " +

@@ -29,7 +29,7 @@ static Snapshot snap(const Game &g) {
 	Snapshot s = {g.phase(), g.day(), 0, g.encounter().bugCount, g.encounter().project,
 	              g.encounter().commandsRun, 0, 0, g.record().projectsDone};
 	for (int c = 0; c < CAT_COUNT; ++c) s.sum = s.sum * 10 + g.stats().level[c];
-	for (int b = 0; b < g.encounter().bugCount; ++b) {
+	for (int b = 0; b < g.openBugs(); ++b) {
 		s.prog = s.prog * 16 + g.encounter().bugs[b].progress;
 		s.ext  = s.ext * 16 + g.encounter().bugs[b].extra;
 	}
@@ -72,7 +72,8 @@ int main(int argc, char **argv) {
 			if (rng.roll(100) < skill && g.phase() == PHASE_ENCOUNTER) {
 				a = Action();
 				a.kind = ACT_EVALUATE;
-				for (int b = 0; b < g.encounter().bugCount; ++b)
+				const int upTo = rng.roll(2) ? g.openBugs() : g.encounter().bugCount; // bonus or not
+				for (int b = 0; b < upTo; ++b)
 					if (!g.encounter().bugs[b].fixed) {
 						a.kind = ACT_COMMAND; a.bug = b;
 						a.tool = bugDef(g.encounter().bugs[b].def).category;
@@ -102,7 +103,7 @@ int main(int argc, char **argv) {
 			INVARIANT(g.upgradesLeft() >= 0);
 			INVARIANT(g.record().projectsDone + static_cast<int>(g.projectsRemaining().size()) ==
 			          milestone1ProjectCount());
-			for (int b = 0; b < g.encounter().bugCount; ++b) {
+			for (int b = 0; b < g.openBugs(); ++b) {
 				const BugState &bs = g.encounter().bugs[b];
 				INVARIANT(bs.extra >= 0 && bs.extra <= cfg.escalationCap);
 				INVARIANT(bs.fixed == (bs.progress >= g.needFor(b)));

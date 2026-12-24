@@ -37,9 +37,12 @@ static int wrongTool(const Game &g, int bug) { return (category(g, bug) + 1) % C
 
 // Fix every bug on the open board with correct commands.
 static void fixBoard(Game &g) {
-	for (int b = 0; b < g.encounter().bugCount; ++b)
-		while (g.phase() == PHASE_ENCOUNTER && !g.encounter().bugs[b].fixed)
-			if (!g.apply(act(ACT_COMMAND, category(g, b), b))) return;
+	for (bool again = true; again && g.phase() == PHASE_ENCOUNTER;) {
+		again = false;
+		for (int b = 0; b < g.encounter().bugCount && !again; ++b)
+			if (!g.encounter().bugs[b].fixed && g.hiddenBy(b) < 0)
+				again = g.apply(act(ACT_COMMAND, category(g, b), b));
+	}
 }
 
 // First seed for which `pred(game in encounter)` holds, opening `project`.
@@ -68,6 +71,18 @@ static void testContent() {
 		CellGrid::wrap(bd.symptom, 46, rows);
 		CHECK(rows.size() <= 5);
 		for (size_t r = 0; r < rows.size(); ++r) CHECK(CellGrid::visualWidth(rows[r]) <= 46);
+	}
+	// What a project is "mostly" made of must also hold for the bugs a beginner
+	// cannot read, or going by it would cost them days.
+	for (int p = 0; p < milestone1ProjectCount(); ++p) {
+		const ProjectDefinition &pd = projectDef(p);
+		int all[CAT_COUNT] = {0}, hard[CAT_COUNT] = {0}, hards = 0;
+		for (int i = 0; i < pd.bugPoolSize; ++i) {
+			const BugDefinition &bd = bugDef(pd.bugPool[i]);
+			all[bd.category]++;
+			if (bd.readability != READ_PLAIN) { hard[bd.category]++; ++hards; }
+		}
+		for (int c = 0; c < CAT_COUNT; ++c) CHECK(hard[c] * pd.bugPoolSize == all[c] * hards);
 	}
 	for (int p = 0; p < projectCount(); ++p) {
 		const ProjectDefinition &pd = projectDef(p);
@@ -132,10 +147,14 @@ static void testPhases() {
 	CHECK(!g.apply(act(ACT_COMMAND, 0, 2))); // no third bug
 }
 
+static bool linked(const Game &g) {
+	return g.encounter().bugs[0].traits.link != LINK_NONE || g.encounter().bugs[1].traits.link != LINK_NONE;
+}
+
 static void testCommands() {
 	Game g;
 	CHECK(findBoard([](const Game &x) {
-		return x.stats().level[category(x, 0)] == 1 && !x.encounter().bugs[0].traits.rate;
+		return x.stats().level[category(x, 0)] == 1 && !x.encounter().bugs[0].traits.rate && !linked(x);
 	}, g));
 	const int cat = category(g, 0);
 	CHECK(g.apply(act(ACT_COMMAND, cat, 0)));
@@ -144,7 +163,7 @@ static void testCommands() {
 	CHECK(g.encounter().bugs[0].revealed);
 
 	Game h;
-	CHECK(findBoard([](const Game &x) { return x.stats().level[category(x, 0)] == 2; }, h));
+	CHECK(findBoard([](const Game &x) { return x.stats().level[category(x, 0)] == 2 && !linked(x); }, h));
 	while (!h.encounter().bugs[0].fixed) CHECK(h.apply(act(ACT_COMMAND, category(h, 0), 0)));
 	CHECK(!h.apply(act(ACT_COMMAND, category(h, 0), 0))); // a dead bug takes no commands
 
@@ -197,22 +216,92 @@ static void testEvaluate() {
 	CHECK(g.day() == d + g.config().evalCostOnFail);
 	CHECK(g.phase() == PHASE_ENCOUNTER);
 
-	// Clean pass: 125, free.  Dirty pass: 100.
+	// Handing in the two parts is free and worth 100.
 	Game h = fresh(5);
 	h.apply(act(ACT_SELECT_PROJECT));
 	fixBoard(h);
 	const int day = h.day();
 	CHECK(h.apply(act(ACT_EVALUATE)));
 	CHECK(h.day() == day);
-	CHECK(h.record().gradePerProject[0] == 125);
+	CHECK(h.record().gradePerProject[0] == 100);
 	CHECK(h.phase() == PHASE_UPGRADE);
 
-	Game i = fresh(5);
-	i.apply(act(ACT_SELECT_PROJECT));
-	i.apply(act(ACT_COMMAND, wrongTool(i, 0), 0));
-	fixBoard(i);
-	CHECK(i.apply(act(ACT_EVALUATE)));
-	CHECK(i.record().gradePerProject[0] == 100);
+}
+
+static void testLinks() {
+	const auto has = [](Link l) {
+		return [l](const Game &x) { return x.encounter().bugs[0].traits.link == l && category(x, 0) != category(x, 1); };
+	};
+	// Hidden: the right command names the bug and does nothing else.
+	Game g;
+	CHECK(findBoard(has(LINK_HIDES), g));
+	CHECK(g.hiddenBy(1) == 0 && g.hiddenBy(0) == -1);
+	CHECK(g.apply(act(ACT_COMMAND, category(g, 1), 1)));
+	CHECK(g.encounter().bugs[1].revealed && g.encounter().bugs[1].progress == 0 && g.day() == 1);
+	while (!g.encounter().bugs[0].fixed) CHECK(g.apply(act(ACT_COMMAND, category(g, 0), 0)));
+	CHECK(g.hiddenBy(1) == -1);
+	CHECK(g.apply(act(ACT_COMMAND, category(g, 1), 1)));
+	CHECK(g.encounter().bugs[1].progress > 0);
+	// Helped: fixing it does 1 to the other, whatever that one is.
+	Game h;
+	CHECK(findBoard(has(LINK_HELPS), h));
+	while (!h.encounter().bugs[0].fixed) CHECK(h.apply(act(ACT_COMMAND, category(h, 0), 0)));
+	CHECK(h.encounter().bugs[1].progress == 1 && !h.encounter().bugs[1].fixed);
+	// About the promised share of projects, both kinds, saying nothing of the type.
+	int n = 0, kind[3] = {0, 0, 0}, mem = 0, all = 0;
+	for (uint64_t s = 0; s < 3000; ++s) {
+		Game x;
+		x.startRun("jdoe", s, Config());
+		for (int p = 0; p < milestone1ProjectCount(); ++p) {
+			const Link a = x.drawnTraits(p, 0).link, b = x.drawnTraits(p, 1).link;
+			CHECK(a == LINK_NONE || b == LINK_NONE);
+			++n;
+			kind[a != LINK_NONE ? a : b]++;
+			if (a != LINK_NONE) { ++all; if (bugDef(x.drawnBug(p, 0)).category == CAT_MEM) ++mem; }
+		}
+	}
+	CHECK(std::abs(kind[LINK_NONE] * 100 / n - (100 - Config().linkPercent)) <= 2);
+	CHECK(std::abs(kind[LINK_HIDES] - kind[LINK_HELPS]) < n / 20);
+	CHECK(std::abs(mem * 100 / all - 33) <= 4);
+}
+
+static void testBonus() {
+	Config roomy;
+	roomy.milestoneDeadline = 100;
+	Game g = fresh(5, roomy);
+	g.apply(act(ACT_SELECT_PROJECT));
+	CHECK(!g.apply(act(ACT_COMMAND, 0, 2))); // not before the board is clear
+	fixBoard(g);
+	CHECK(g.encounter().bonusOpen && g.openBugs() == 3 && !g.bonusDone());
+	CHECK(g.encounter().bugs[2].def != g.encounter().bugs[0].def && g.encounter().bugs[2].def != g.encounter().bugs[1].def);
+
+	// Started and left: still 100, and nothing is earned.
+	Game left = g;
+	CHECK(left.apply(act(ACT_COMMAND, wrongTool(left, 2), 2)));
+	CHECK(left.apply(act(ACT_EVALUATE)));
+	CHECK(left.record().gradePerProject[0] == 100 && !left.firstFree());
+
+	// Done: 125, and one free command in each later project.
+	const int from = g.day();
+	const int days = g.bonusDaysFor(g.encounter().project, g.stats());
+	while (!g.bonusDone()) CHECK(g.apply(act(ACT_COMMAND, category(g, 2), 2)));
+	CHECK(g.day() == from + days);
+	CHECK(!g.apply(act(ACT_COMMAND, 0, 2)));
+	CHECK(g.firstFree());
+	CHECK(g.apply(act(ACT_EVALUATE)));
+	CHECK(g.record().gradePerProject[0] == 125 && g.record().bonusParts == 1);
+	CHECK(g.record().daysPerProject[0] >= g.record().perfectPerProject[0]);
+	for (int p = 1; p < 3; ++p) {
+		g.apply(g.legalActions()[0]); // the upgrade
+		g.apply(g.legalActions()[0]); // the next project
+		const int day = g.day();
+		CHECK(g.apply(act(ACT_COMMAND, wrongTool(g, 0), 0)) && g.day() == day);
+		CHECK(g.apply(act(ACT_COMMAND, wrongTool(g, 0), 0)) && g.day() == day + 1);
+		fixBoard(g);
+		CHECK(g.apply(act(ACT_EVALUATE)));
+	}
+	const RunRecord &r = g.record();
+	CHECK(r.cleared && r.daysFixing + r.daysRuling + r.daysFailed == r.days);
 }
 
 // Plays a whole run with correct tools, taking the first upgrade offered.
@@ -356,7 +445,7 @@ static void testValgrindHint() {
 
 static void testLostRun() {
 	Game g = fresh(5);
-	CHECK(g.minDaysLeft() == 6 && !g.lost());       // three projects, two bugs, a day each
+	CHECK(g.minDaysLeft() == 5 && !g.lost());       // two bugs each, a day each, make -j saving one
 	CHECK(!g.apply(act(ACT_GIVE_UP)));              // not while it can be won
 	g.apply(act(ACT_SELECT_PROJECT));
 	g.apply(act(ACT_COMMAND, wrongTool(g, 0), 0));
@@ -420,6 +509,8 @@ int main() {
 	testEvaluate();
 	testRunAndDeadline();
 	testUpgrades();
+	testLinks();
+	testBonus();
 	testTraits();
 	testValgrindHint();
 	testLostRun();

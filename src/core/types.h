@@ -82,9 +82,12 @@ struct BugDefinition {
 // written on a project's bugs are a deck: every run deals them out again, so
 // the labels on the screen say nothing about the category.  (They used to: a
 // player who learned them won 99.5% of runs.  TUNING.md, iteration 13.)
+enum Link { LINK_NONE, LINK_HIDES, LINK_HELPS };
+
 struct BugTraits {
-	int need = 2; // progress to fix it, before it spreads
-	int rate = 0; // how much worse per turn spent elsewhere; 0 = never spreads
+	int  need = 2; // progress to fix it, before it spreads
+	int  rate = 0; // how much worse per turn spent elsewhere; 0 = never spreads
+	Link link = LINK_NONE; // what it does to the other bugs of its project
 };
 
 inline BugTraits writtenTraits(const Config &cfg, const BugDefinition &bd) {
@@ -127,7 +130,9 @@ struct BugState {
 
 struct EncounterState {
 	int      project       = -1;
-	BugState bugs[4];
+	BugState bugs[4];        // the bonus bug, once it is open, is bugs[bugCount]
+	bool     bonusOpen     = false;
+	bool     startedFree   = false; // make -j paid for the first command
 	int      bugCount      = 0;
 	int      commandsRun   = 0;   // zero when EVALUATE is pressed => the -42 gag
 	int      wrongCommands = 0;   // zero at pass => 125/125
@@ -164,6 +169,7 @@ struct RunRecord {
 	int         daysRuling  = 0;     // the command only ruled something out
 	int         daysFailed  = 0;     // evaluations booked too early
 	int         spreadWork  = 0;     // extra work from bugs left to spread
+	int         bonusParts  = 0;
 	bool        gaveUp      = false; // ended by the player once it was lost
 };
 

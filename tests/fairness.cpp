@@ -1,14 +1,16 @@
-// The fairness proof.  A run is dealt three boards, a need and a spread for
-// every bug, and a starting skill; a deal that perfect play cannot finish in
-// time is dealt again.  This shows, for EVERY setup the content tables allow:
+// The fairness proof.  A run is dealt three boards, a need, a spread and
+// perhaps a link for every bug, and a starting skill; a deal that perfect play
+// cannot finish in time, leaving every bonus part alone, is dealt again.  This shows, for EVERY setup the content tables allow:
 //   1. what the engine calls the perfect line really is the best there is, and
 //      where it fits the deadline, playing it through Game::apply clears;
 //   2. the last-resort deal (nothing spreads) always fits, so dealing ends;
 //   3. the runs the game really deals come from this space and all fit.
 //
-// Perfect play sees a bug only as its category, need and spread, so bugs that
-// agree on all three are one kind, and each different pair of kinds is played
-// once.
+// Perfect play sees a bug only as its category, need, spread and link, so bugs
+// that agree on all four are one kind.  Every different pair of kinds is played
+// out at every skill state.  Boards that then take the same days at every skill
+// state cannot be told apart by any run plan, so whole runs are enumerated over
+// one board of each such class.
 //
 // Everything is derived from the content tables (project count, pool sizes,
 // Config::bugsPerBoard), so it keeps working when the bug pool grows.
@@ -42,10 +44,11 @@ static const long long kSample       = 200000;
 static Config cfg;
 struct Slot {
 	int def, need, rate;
-	bool calm() const { return need == cfg.progressToFix && rate == 0; }
+	Link link;
+	bool calm() const { return need == cfg.progressToFix && rate == 0 && link == LINK_NONE; }
 	bool operator<(const Slot &o) const { return key() < o.key(); }
 	bool operator==(const Slot &o) const { return key() == o.key(); }
-	int key() const { return bugDef(def).category * 10000 + need * 100 + rate; }
+	int key() const { return bugDef(def).category * 10000 + need * 100 + rate * 10 + link; }
 };
 typedef std::vector<Slot> Board;
 static std::vector<std::vector<Board> > boards; // [project][board], one per pair of kinds
@@ -59,16 +62,20 @@ static int levelIndex(const PlayerStats &s) {
 static void combos(const ProjectDefinition &pd, int from, unsigned dealt, Board &cur,
                    std::set<Board> &out) {
 	if (static_cast<int>(cur.size()) == cfg.bugsPerBoard) {
-		Board b = cur;
-		std::sort(b.begin(), b.end());
-		out.insert(b);
+		for (int l = 0; l < 1 + 2 * cfg.bugsPerBoard; ++l) { // at most one link
+			if (l && cfg.bugsPerBoard < 2) break;
+			Board b = cur;
+			if (l) b[(l - 1) / 2].link = (l & 1) ? LINK_HIDES : LINK_HELPS;
+			std::sort(b.begin(), b.end());
+			out.insert(b);
+		}
 		return;
 	}
 	for (int i = from; i < pd.bugPoolSize; ++i)
 		for (int k = 0; k < pd.bugPoolSize; ++k) {
 			if (dealt & (1u << k)) continue;
 			const BugTraits t = writtenTraits(cfg, bugDef(pd.bugPool[k]));
-			cur.push_back(Slot{pd.bugPool[i], t.need, t.rate});
+			cur.push_back(Slot{pd.bugPool[i], t.need, t.rate, LINK_NONE});
 			combos(pd, i + 1, dealt | (1u << k), cur, out);
 			cur.pop_back();
 		}
@@ -79,13 +86,14 @@ static void deal(Game &g, int p, const Board &b) {
 		g.drawn_[p][i]       = b[i].def;
 		g.traits_[p][i].need = b[i].need;
 		g.traits_[p][i].rate = b[i].rate;
+		g.traits_[p][i].link = b[i].link;
 	}
 }
 
 static Board dealtBoard(const Game &g, int p) {
 	Board b;
 	for (int i = 0; i < cfg.bugsPerBoard; ++i)
-		b.push_back(Slot{g.drawn_[p][i], g.traits_[p][i].need, g.traits_[p][i].rate});
+		b.push_back(Slot{g.drawn_[p][i], g.traits_[p][i].need, g.traits_[p][i].rate, g.traits_[p][i].link});
 	std::sort(b.begin(), b.end());
 	return b;
 }
@@ -97,7 +105,8 @@ static std::string describe(const std::vector<int> &pick, int skill) {
 		for (size_t i = 0; i < boards[p][pick[p]].size(); ++i)
 			s += std::string(i ? ", " : "") + bugDef(boards[p][pick[p]][i].def).id +
 			     " need " + std::to_string(boards[p][pick[p]][i].need) +
-			     " spread " + std::to_string(boards[p][pick[p]][i].rate);
+			     " spread " + std::to_string(boards[p][pick[p]][i].rate) +
+			     " link " + std::to_string(boards[p][pick[p]][i].link);
 		s += "]";
 	}
 	return s;
@@ -123,13 +132,13 @@ int main(int argc, char **argv) {
 	// Step 1: every board of every project at every skill state.
 	std::vector<std::vector<std::vector<BoardPlan> > > table(projects);
 	boards.resize(projects);
+	std::vector<std::vector<int> > classes(projects);
 	long long product = CAT_COUNT, boardStates = 0, unbeatable = 0, disagree = 0;
 	for (int p = 0; p < projects; ++p) {
 		std::set<Board> kinds;
 		Board cur;
 		combos(projectDef(p), 0, 0, cur, kinds);
 		boards[p].assign(kinds.begin(), kinds.end());
-		product *= static_cast<long long>(boards[p].size());
 		table[p].assign(boards[p].size(), std::vector<BoardPlan>(levelStates));
 		for (size_t b = 0; b < boards[p].size(); ++b) {
 			for (int l = 0; l < levelStates; ++l) {
@@ -160,8 +169,23 @@ int main(int argc, char **argv) {
 				}
 			}
 		}
-		std::printf("  %-14s %d kinds of board x %d skill states\n", projectDef(p).id,
-		            static_cast<int>(boards[p].size()), levelStates);
+		// One board stands for all that take the same days at every skill state
+		// (a calm one if there is any, so the last resort is checked as itself).
+		std::map<std::vector<int>, int> cls;
+		for (int pass = 0; pass < 2; ++pass)
+			for (size_t b = 0; b < boards[p].size(); ++b) {
+				bool calm = true;
+				for (const Slot &x : boards[p][b]) calm = calm && x.calm();
+				if (calm != (pass == 0)) continue;
+				std::vector<int> days;
+				for (int l = 0; l < levelStates; ++l) days.push_back(table[p][b][l].days);
+				if (calm) days.push_back(-1);
+				if (cls.insert(std::make_pair(days, static_cast<int>(b))).second)
+					classes[p].push_back(static_cast<int>(b));
+			}
+		product *= static_cast<long long>(classes[p].size());
+		std::printf("  %-14s %d kinds of board x %d skill states, %d classes\n", projectDef(p).id,
+		            static_cast<int>(boards[p].size()), levelStates, static_cast<int>(classes[p].size()));
 	}
 
 	// Step 2: whole runs.
@@ -186,8 +210,8 @@ int main(int argc, char **argv) {
 				long long x = id / CAT_COUNT;
 				std::vector<int> pick(projects);
 				for (int p = 0; p < projects; ++p) {
-					pick[p] = static_cast<int>(x % static_cast<long long>(boards[p].size()));
-					x /= static_cast<long long>(boards[p].size());
+					pick[p] = classes[p][static_cast<size_t>(x % static_cast<long long>(classes[p].size()))];
+					x /= static_cast<long long>(classes[p].size());
 				}
 				auto board = [&](int p, const PlayerStats &s) -> const BoardPlan & {
 					return table[p][pick[p]][levelIndex(s)];
@@ -271,10 +295,23 @@ int main(int argc, char **argv) {
 			return table[p][pick[p]][levelIndex(s)];
 		};
 		const RunPlan plan = planRun(cfg, board, g.stats(), (1u << projects) - 1, cfg.upgradesOffered);
-		if (plan.days != g.perfectDays() || plan.days > cfg.milestoneDeadline) dealBad++;
+		if (plan.days > cfg.milestoneDeadline) dealBad++;
+		// The perfect day the game quotes may also earn make -j on the way.
+		auto bonus = [&](int p, const PlayerStats &s) {
+			Game h = g;
+			h.cfg_.milestoneDeadline = 1000;
+			h.stats_ = s;
+			deal(h, p, boards[p][pick[p]]); // in the order the plan was made for
+			h.phase_ = PHASE_PROJECT_SELECT;
+			Action a; a.kind = ACT_SELECT_PROJECT; a.project = p;
+			h.apply(a);
+			return bonusDaysByPlay(h, board(p, s));
+		};
+		const RunPlan best = planRun(cfg, board, g.stats(), (1u << projects) - 1, cfg.upgradesOffered, bonus);
+		if (best.days != g.perfectDays()) dealBad++;
 	}
 
-	std::printf("  product %lld setups (kinds of board x starting skill): %s, %lld fit %d days and "
+	std::printf("  product %lld setups (classes of board x starting skill): %s, %lld fit %d days and "
 	            "%lld of them cleared through Game::apply; %lld are dealt again\n",
 	            product, enumerate ? "ALL enumerated" : "SAMPLED (every board proven per skill state above)",
 	            replayed.load(), cfg.milestoneDeadline, cleared.load(), redealt.load());

@@ -57,6 +57,7 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	cheatShown_ = 0;
 	missVariant_ = 0;
 	lostShown_ = false;
+	firstFree_ = false;
 
 	// You already survived the Piscine.  One skill is sharp. (spec 5)
 	startingSkill_ = Rng(mixSeed(seed, 0xB0D1)).roll(CAT_COUNT);
@@ -72,20 +73,22 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 		const ProjectDefinition &pd = projectDef(p);
 		Rng r(mixSeed(seed, 0x1000 + static_cast<uint64_t>(p) * 0x9E37));
 		std::vector<int> pool(pd.bugPool, pd.bugPool + pd.bugPoolSize);
-		for (int i = 0; i < cfg_.bugsPerBoard && !pool.empty(); ++i) {
+		for (int i = 0; i < cfg_.bugsPerBoard + (hasBonus() ? 1 : 0) && !pool.empty(); ++i) {
 			int k = r.roll(static_cast<int>(pool.size()));
 			drawn_[p][i] = pool[k];
 			pool.erase(pool.begin() + k);
 		}
 	}
 
-	// A deal that perfect play could not finish in time is dealt again.  The
+	// A deal that perfect play could not finish in time, leaving every bonus
+	// alone, is dealt again.  The
 	// last resort, bugs that never spread, always fits (tests/fairness.cpp).
 	for (redeals_ = 0; ; ++redeals_) {
 		dealTraits(redeals_);
-		computePerfectLine();
-		if (record_.perfectDays <= cfg_.milestoneDeadline || redeals_ == kDealTries) break;
+		if (bestLine(stats_, (1u << milestone1ProjectCount()) - 1, cfg_.upgradesOffered)
+		    <= cfg_.milestoneDeadline || redeals_ == kDealTries) break;
 	}
+	computePerfectLine();
 	phase_ = PHASE_BOOT;
 }
 
@@ -107,6 +110,13 @@ void Game::dealTraits(int attempt) {
 				traits_[p][i].rate = 0;
 			}
 		}
+		// Links come from their own dice, so they say nothing about the rest.
+		Rng l(mixSeed(seed_, 0xB000 + static_cast<uint64_t>(p) * 0x9E37 +
+		                     static_cast<uint64_t>(attempt) * 0x1F351));
+		const bool linked = l.roll(100) < cfg_.linkPercent;
+		const int  who = l.roll(cfg_.bugsPerBoard);
+		const Link how = l.roll(2) ? LINK_HIDES : LINK_HELPS;
+		if (linked && cfg_.bugsPerBoard > 1 && attempt != kDealTries) traits_[p][who].link = how;
 	}
 }
 
@@ -128,7 +138,7 @@ int Game::progressFor(int category) const {
 // original hand-written two-bug search exactly, entry for entry.
 int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<int> &gain,
                       const std::vector<int> &escRate, std::vector<int> &memo,
-                      int nBucket, int eBucket) const {
+                      const std::vector<Link> &link, int nBucket, int eBucket) const {
 	bool any = false;
 	for (int x : n) if (x > 0) any = true;
 	if (!any) return 0;
@@ -144,7 +154,13 @@ int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<
 	for (size_t i = 0; i < n.size(); ++i) {
 		if (n[i] <= 0) continue;
 		std::vector<int> nn = n, ne = e;
+		bool hidden = false;
+		for (size_t j = 0; j < n.size(); ++j)
+			hidden = hidden || (j != i && n[j] > 0 && link[j] == LINK_HIDES);
+		if (hidden) continue; // it would do nothing
 		nn[i] = std::max(0, n[i] - gain[i]);
+		if (nn[i] == 0 && link[i] == LINK_HELPS)
+			for (size_t j = 0; j < n.size(); ++j) if (j != i && nn[j] > 0) --nn[j];
 		if (cfg_.telegraphs) {
 			for (size_t j = 0; j < n.size(); ++j) {
 				if (j == i) continue;
@@ -154,7 +170,7 @@ int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<
 				}
 			}
 		}
-		best = std::min(best, 1 + searchIdeal(nn, ne, gain, escRate, memo, nBucket, eBucket));
+		best = std::min(best, 1 + searchIdeal(nn, ne, gain, escRate, memo, link, nBucket, eBucket));
 	}
 	memo[key] = best;
 	return best;
@@ -163,12 +179,14 @@ int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<
 int Game::idealDaysFor(int project, const PlayerStats &st) const {
 	const int nb = cfg_.bugsPerBoard;
 	std::vector<int> gain(nb), need(nb), e0(nb, 0), escRate(nb);
+	std::vector<Link> link(nb);
 	for (int i = 0; i < nb; ++i) {
 		const BugDefinition &bd = bugDef(drawn_[project][i]);
 		if (projectDef(project).toolDisabled[bd.category]) return kBigNumber;
 		gain[i]    = st.level[bd.category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
 		escRate[i] = traits_[project][i].rate;
 		need[i]    = traits_[project][i].need;
+		link[i]    = traits_[project][i].link;
 	}
 	// A bug's progress-remaining never exceeds baseNeed + escalationCap, and
 	// nBucket is sized with headroom above that; eBucket exactly spans
@@ -179,33 +197,37 @@ int Game::idealDaysFor(int project, const PlayerStats &st) const {
 	size_t memoSize = 1;
 	for (int i = 0; i < nb; ++i) memoSize *= static_cast<size_t>(nBucket) * static_cast<size_t>(eBucket);
 	std::vector<int> memo(memoSize, -1);
-	return searchIdeal(need, e0, gain, escRate, memo, nBucket, eBucket) + cfg_.evalCostOnPass;
+	return searchIdeal(need, e0, gain, escRate, memo, link, nBucket, eBucket) + cfg_.evalCostOnPass;
 }
 
-int Game::bestLine(PlayerStats st, unsigned mask, int upgradesLeft) const {
+int Game::bonusDaysFor(int project, const PlayerStats &st) const {
+	const int cat = bugDef(drawn_[project][cfg_.bugsPerBoard]).category;
+	const int gain = st.level[cat] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
+	return (cfg_.progressToFix + gain - 1) / gain * cfg_.commandCost;
+}
+
+int Game::bestLine(PlayerStats st, unsigned mask, int upgradesLeft, bool firstFree, bool bonus) const {
 	if (mask == 0) return 0;
 	int best = kBigNumber;
 	for (int p = 0; p < milestone1ProjectCount(); ++p) {
 		if (!(mask & (1u << p))) continue;
-		int d = idealDaysFor(p, st);
-		unsigned rest = mask & ~(1u << p);
-		int cand = kBigNumber;
-		if (rest == 0) {
-			cand = d;
-		} else if (upgradesLeft > 0) {
+		const int d = idealDaysFor(p, st) - (firstFree ? cfg_.commandCost : 0);
+		const unsigned rest = mask & ~(1u << p);
+		if (rest == 0) { best = std::min(best, d); continue; }
+		// Without the bonus, and with it where it would earn something.
+		for (int b = 0; b < (bonus && !firstFree ? 2 : 1); ++b) {
+			const int here = d + (b ? bonusDaysFor(p, st) : 0);
+			const bool ff = firstFree || b;
 			bool any = false;
-			for (int s = 0; s < CAT_COUNT; ++s) {
+			for (int s = 0; upgradesLeft > 0 && s < CAT_COUNT; ++s) {
 				if (st.level[s] >= cfg_.maxLevel) continue;
 				any = true;
 				PlayerStats st2 = st;
 				st2.level[s]++;
-				cand = std::min(cand, d + bestLine(st2, rest, upgradesLeft - 1));
+				best = std::min(best, here + bestLine(st2, rest, upgradesLeft - 1, ff, bonus));
 			}
-			if (!any) cand = d + bestLine(st, rest, upgradesLeft - 1);
-		} else {
-			cand = d + bestLine(st, rest, 0);
+			if (!any) best = std::min(best, here + bestLine(st, rest, upgradesLeft, ff, bonus));
 		}
-		best = std::min(best, cand);
 	}
 	return best;
 }
@@ -213,7 +235,7 @@ int Game::bestLine(PlayerStats st, unsigned mask, int upgradesLeft) const {
 void Game::computePerfectLine() {
 	unsigned mask = 0;
 	for (int p = 0; p < milestone1ProjectCount(); ++p) mask |= (1u << p);
-	record_.perfectDays = bestLine(stats_, mask, cfg_.upgradesOffered);
+	record_.perfectDays = bestLine(stats_, mask, cfg_.upgradesOffered, false, hasBonus());
 }
 
 // ---------------------------------------------------------------------------
@@ -224,6 +246,7 @@ void Game::openEncounter(int project) {
 	enc_ = EncounterState();
 	enc_.project  = project;
 	enc_.bugCount = cfg_.bugsPerBoard;
+	enc_.startedFree = firstFree_;
 	for (int i = 0; i < enc_.bugCount; ++i) {
 		enc_.bugs[i].def    = drawn_[project][i];
 		enc_.bugs[i].traits = traits_[project][i];
@@ -234,6 +257,18 @@ void Game::openEncounter(int project) {
 	emit(std::string("> cd ~/") + pd.id, ST_BRIGHT);
 	emit(pd.tagline, ST_DIM);
 	emit(std::string("Two problems in ") + pd.name + ". Neither one announces itself.", ST_NORMAL);
+	for (int i = 0; i < enc_.bugCount; ++i) {
+		const Link k = enc_.bugs[i].traits.link;
+		if (k == LINK_NONE) continue;
+		const std::string me = "bug " + std::to_string(i + 1);
+		std::string other = enc_.bugCount == 2 ? "bug " + std::to_string(2 - i) : "the others";
+		emit(k == LINK_HIDES ? "!! " + me + " hides " + other + ": nothing works on " + other +
+		                       " until " + me + " is fixed."
+		                     : "-> " + me + " helps " + other + ": fix it and " + other +
+		                       " gets 1 progress for free.",
+		     k == LINK_HIDES ? ST_ACCENT : ST_BRIGHT);
+	}
+	if (firstFree_) emit("make -j: the first command here costs no day.", ST_BRIGHT);
 	applyLv3Passive();
 	phase_ = PHASE_ENCOUNTER;
 	lastActionStart_ = 0;
@@ -271,6 +306,13 @@ void Game::deduceCategories(BugState &b) {
 	if (out == CAT_COUNT - 1 && last >= 0) b.revealed = true;
 }
 
+int Game::hiddenBy(int bug) const {
+	if (bug >= enc_.bugCount) return -1;
+	for (int i = 0; i < enc_.bugCount; ++i)
+		if (i != bug && !enc_.bugs[i].fixed && enc_.bugs[i].traits.link == LINK_HIDES) return i;
+	return -1;
+}
+
 // How much progress this bug now demands.  Grows when it is left alone.
 int Game::needOf(const BugState &b) const {
 	return b.traits.need + b.extra;
@@ -298,6 +340,39 @@ void Game::escalateOthers(int spared) {
 	}
 }
 
+// Work done on a bug, and what fixing it does to the others.
+void Game::progressBug(int bug, int gain) {
+	BugState &b = enc_.bugs[bug];
+	b.progress += gain;
+	if (b.progress < needOf(b)) return;
+	b.fixed = b.revealed = true;
+	emit("   FIXED: " + std::string(bugDef(b.def).onFix), ST_BRIGHT);
+	if (b.traits.link != LINK_HELPS) return;
+	for (int i = 0; i < enc_.bugCount; ++i) {
+		if (enc_.bugs[i].fixed) continue;
+		emit("-> that helped: bug " + std::to_string(i + 1) + " gets +1 progress.", ST_BRIGHT);
+		progressBug(i, 1);
+	}
+}
+
+// The board is clear: there is always more you could do.
+void Game::openBonus() {
+	const int at = enc_.bugCount;
+	enc_.bonusOpen = true;
+	enc_.bugs[at] = BugState();
+	enc_.bugs[at].def = drawn_[enc_.project][at];
+	enc_.bugs[at].traits.need = cfg_.progressToFix;
+	BugState &b = enc_.bugs[at];
+	for (int c = 0; cfg_.lv3RevealsCategory && c < CAT_COUNT; ++c) {
+		if (stats_.level[c] < 3) continue;
+		if (bugDef(b.def).category == c) b.revealed = true;
+		else { b.ruledOut[c] = true; deduceCategories(b); }
+	}
+	emit("Both parts work: hand it in now for 100/100. Or do the bonus part for 125/125.", ST_BRIGHT);
+	if (!firstFree_ && remaining_.size() > 1)
+		emit("   it also earns make -j: the first command in every later project costs no day.", ST_NORMAL);
+}
+
 bool Game::boardClear() const {
 	for (int i = 0; i < enc_.bugCount; ++i)
 		if (!enc_.bugs[i].fixed) return false;
@@ -320,7 +395,7 @@ std::vector<Action> Game::legalActions() const {
 		// cleared board on the last project, where passing is free.
 		if (day_ < cfg_.milestoneDeadline) {
 			const ProjectDefinition &pd = projectDef(enc_.project);
-			for (int b = 0; b < enc_.bugCount; ++b) {
+			for (int b = 0; b < openBugs(); ++b) {
 				if (enc_.bugs[b].fixed) continue;
 				for (int t = 0; t < TOOL_COUNT; ++t) {
 					if (pd.toolDisabled[t]) continue;
@@ -355,7 +430,7 @@ bool Game::apply(const Action &a) {
 		case ACT_COMMAND:
 			if (phase_ != PHASE_ENCOUNTER) return false;
 			if (a.tool < 0 || a.tool >= TOOL_COUNT) return false;
-			if (a.bug < 0 || a.bug >= enc_.bugCount || enc_.bugs[a.bug].fixed) return false;
+			if (a.bug < 0 || a.bug >= openBugs() || enc_.bugs[a.bug].fixed) return false;
 			if (projectDef(enc_.project).toolDisabled[a.tool]) return false;
 			if (day_ >= cfg_.milestoneDeadline) return false;
 			doCommand(a.tool, a.bug);
@@ -388,8 +463,10 @@ void Game::doCommand(int tool, int bugIndex) {
 	const ProjectDefinition &pd = projectDef(enc_.project);
 	const int cat = toolCategory(tool);
 
-	day_ += cfg_.commandCost;
-	enc_.daysSpent += cfg_.commandCost;
+	const bool bonus = bugIndex == enc_.bugCount;
+	const int  cost = firstFree_ && enc_.commandsRun == 0 ? 0 : cfg_.commandCost;
+	day_ += cost;
+	enc_.daysSpent += cost;
 	enc_.commandsRun++;
 
 	emitRule();
@@ -399,26 +476,25 @@ void Game::doCommand(int tool, int bugIndex) {
 	emit(prompt, ST_BRIGHT);
 
 	if (bd.category == cat) {
-		record_.daysFixing += cfg_.commandCost;
+		const int hider = hiddenBy(bugIndex);
+		(hider < 0 ? record_.daysFixing : record_.daysRuling) += cost;
 		b.revealed = true;
 		emitBlock(bd.onHit, ST_NORMAL);
 		emit(voiceOnHit(pd.voice), ST_DIM);
 
-		const int gain = progressFor(cat);
-		b.progress += gain;
+		const int gain = hider < 0 ? progressFor(cat) : 0;
 		char line[192];
 		std::snprintf(line, sizeof(line), "-> %s %s found it. bug %d: +%d progress (%d/%d)",
 		              categoryTag(cat), categoryGlyph(cat), bugIndex + 1, gain,
-		              std::min(b.progress, needOf(b)), needOf(b));
+		              std::min(b.progress + gain, needOf(b)), needOf(b));
 		emit(line, ST_BRIGHT);
-
-		if (b.progress >= needOf(b)) {
-			b.fixed = true;
-			emit(std::string("   FIXED: ") + bd.onFix, ST_BRIGHT);
-			emit(voiceOnFix(pd.voice), ST_DIM);
-		}
+		if (hider >= 0)
+			emit("!! bug " + std::to_string(hider + 1) + " hides it. fix that one first.", ST_ACCENT);
+		else
+			progressBug(bugIndex, gain);
+		if (b.fixed) emit(voiceOnFix(pd.voice), ST_DIM);
 	} else {
-		record_.daysRuling += cfg_.commandCost;
+		record_.daysRuling += cost;
 		enc_.wrongCommands++;
 		b.ruledOut[cat] = true;
 		emitBlock(toolCleanOutput(tool, missVariant_), ST_DIM);
@@ -443,8 +519,17 @@ void Game::doCommand(int tool, int bugIndex) {
 	if (tool == TOOL_VALGRIND && cfg_.valgrindHints) hintAtOthers(bugIndex);
 	escalateOthers(bugIndex);
 
-	if (boardClear())
-		emit("Everything is fixed. Book the evaluation.", ST_BRIGHT);
+	if (bonus && b.fixed) {
+		record_.bonusParts++;
+		emit("BONUS DONE. Book the evaluation: 125/125.", ST_BRIGHT);
+		if (!firstFree_ && remaining_.size() > 1) {
+			firstFree_ = true;
+			emit("   you have make -j now: the first command in every project costs no day.", ST_BRIGHT);
+		}
+	} else if (!bonus && boardClear()) {
+		if (hasBonus()) openBonus();
+		else emit("Everything is fixed. Book the evaluation.", ST_BRIGHT);
+	}
 
 	checkDeadline();
 	warnIfLost();
@@ -483,12 +568,21 @@ int Game::minDaysLeft() const {
 			for (int c = 0; c < CAT_COUNT; ++c)
 				if (b.revealed ? c == bugDef(b.def).category : !b.ruledOut[c])
 					gain = std::max(gain, progressFor(c));
-			days += (needOf(b) - b.progress + gain - 1) / gain * cfg_.commandCost;
+			int work = needOf(b) - b.progress;
+			for (int j = 0; j < enc_.bugCount; ++j) // help still to come
+				if (j != i && !enc_.bugs[j].fixed && enc_.bugs[j].traits.link == LINK_HELPS) --work;
+			days += (std::max(0, work) + gain - 1) / gain * cfg_.commandCost;
 		}
+		if (firstFree_ && enc_.commandsRun == 0) days = std::max(0, days - cfg_.commandCost);
 	}
 	const int gain = std::max(cfg_.progressAtLv1, cfg_.progressAtLv2);
 	const int bug = (cfg_.progressToFix + gain - 1) / gain * cfg_.commandCost;
-	return days + untouched * (cfg_.bugsPerBoard * bug + cfg_.evalCostOnPass);
+	days += untouched * (cfg_.bugsPerBoard * bug + cfg_.evalCostOnPass);
+	// make -j takes a day off each later project; earning it takes one.
+	const int later = phase_ == PHASE_ENCOUNTER ? untouched : untouched - 1;
+	if (firstFree_)      days -= untouched * cfg_.commandCost;
+	else if (hasBonus()) days -= std::max(0, later * cfg_.commandCost - bug);
+	return days;
 }
 
 void Game::warnIfLost() {
@@ -547,8 +641,8 @@ void Game::doEvaluate() {
 
 void Game::passProject() {
 	const ProjectDefinition &pd = projectDef(enc_.project);
-	// 125 is the full clear: you never ran a command that found nothing.
-	const bool full = (enc_.wrongCommands == 0);
+	// 125 is the full clear: the bonus part as well.
+	const bool full = bonusDone();
 	enc_.grade  = full ? cfg_.gradeFullClear : cfg_.gradePass;
 	enc_.passed = true;
 
@@ -562,7 +656,9 @@ void Game::passProject() {
 	record_.daysPerProject[slot]    = enc_.daysSpent;
 	record_.gradePerProject[slot]   = enc_.grade;
 	record_.projectOrder[slot]      = enc_.project;
-	record_.perfectPerProject[slot] = idealDaysFor(enc_.project, stats_);
+	record_.perfectPerProject[slot] = idealDaysFor(enc_.project, stats_) -
+	                                  (enc_.startedFree ? cfg_.commandCost : 0) +
+	                                  (full ? bonusDaysFor(enc_.project, stats_) : 0);
 	int maxExtra = 0;
 	for (int i = 0; i < enc_.bugCount; ++i) maxExtra = std::max(maxExtra, enc_.bugs[i].extra);
 	record_.maxExtraPerProject[slot] = maxExtra;

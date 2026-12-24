@@ -35,6 +35,7 @@ inline void searchBoard(const Game &g, std::vector<int> &path, BoardPlan &best) 
 	if (static_cast<int>(path.size()) + 1 >= best.days) return;
 	for (int b = 0; b < e.bugCount; ++b) {
 		if (e.bugs[b].fixed) continue;
+		if (g.hiddenBy(b) >= 0) continue; // a day for nothing: never on a best line
 		Game next = g;
 		next.clearLog();
 		Action a;
@@ -48,6 +49,23 @@ inline void searchBoard(const Game &g, std::vector<int> &path, BoardPlan &best) 
 	}
 }
 
+// Plays a planned board and then its bonus part for real; returns its days.
+inline int bonusDaysByPlay(Game g, const BoardPlan &plan) {
+	Action a;
+	a.kind = ACT_COMMAND;
+	for (size_t i = 0; i < plan.order.size(); ++i) {
+		a.bug  = plan.order[i];
+		a.tool = bugDef(g.encounter().bugs[a.bug].def).category;
+		if (!g.apply(a)) return 1000;
+	}
+	if (!g.encounter().bonusOpen) return 1000;
+	const int from = g.day();
+	a.bug  = g.encounter().bugCount;
+	a.tool = bugDef(g.encounter().bugs[a.bug].def).category;
+	while (!g.bonusDone()) if (!g.apply(a)) return 1000;
+	return g.day() - from;
+}
+
 inline int levelKey(const PlayerStats &s) {
 	return s.level[0] * 100 + s.level[1] * 10 + s.level[2];
 }
@@ -59,9 +77,14 @@ struct RunPlan {
 	std::vector<int> skills;   // upgrade after each project that offers one
 };
 
-template <class BoardFn>
+// `bonus(project, stats)` supplies the days its bonus part takes, or a number
+// below 0 for a plan that leaves every bonus alone.  Once one is done, the
+// first command of every later project is free.
+struct NoBonus { int operator()(int, const PlayerStats &) const { return -1; } };
+
+template <class BoardFn, class BonusFn = NoBonus>
 RunPlan planRun(const Config &cfg, BoardFn &board, PlayerStats st, unsigned mask,
-                int upgrades) {
+                int upgrades, BonusFn bonus = BonusFn(), bool firstFree = false) {
 	RunPlan best;
 	if (mask == 0) {
 		best.days = 0;
@@ -69,8 +92,11 @@ RunPlan planRun(const Config &cfg, BoardFn &board, PlayerStats st, unsigned mask
 	}
 	for (int p = 0; p < milestone1ProjectCount(); ++p) {
 		if (!(mask & (1u << p))) continue;
-		const int here = board(p, st).days + cfg.evalCostOnPass;
 		const unsigned rest = mask & ~(1u << p);
+		const int extra = rest && !firstFree ? bonus(p, st) : -1;
+		for (int b = 0; b < (extra >= 0 ? 2 : 1); ++b) {
+		const int here = board(p, st).days + cfg.evalCostOnPass - (firstFree ? 1 : 0) + (b ? extra : 0);
+		const bool ff = firstFree || b;
 		bool offered = false;
 		if (rest && upgrades > 0) {
 			for (int s = 0; s < CAT_COUNT; ++s) {
@@ -78,7 +104,7 @@ RunPlan planRun(const Config &cfg, BoardFn &board, PlayerStats st, unsigned mask
 				offered = true;
 				PlayerStats st2 = st;
 				st2.level[s]++;
-				RunPlan r = planRun(cfg, board, st2, rest, upgrades - 1);
+				RunPlan r = planRun(cfg, board, st2, rest, upgrades - 1, bonus, ff);
 				if (here + r.days < best.days) {
 					best = r;
 					best.days += here;
@@ -88,12 +114,13 @@ RunPlan planRun(const Config &cfg, BoardFn &board, PlayerStats st, unsigned mask
 			}
 		}
 		if (!offered) {
-			RunPlan r = planRun(cfg, board, st, rest, upgrades);
+			RunPlan r = planRun(cfg, board, st, rest, upgrades, bonus, ff);
 			if (here + r.days < best.days) {
 				best = r;
 				best.days += here;
 				best.projects.insert(best.projects.begin(), p);
 			}
+		}
 		}
 	}
 	return best;

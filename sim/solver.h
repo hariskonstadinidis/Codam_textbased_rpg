@@ -45,6 +45,7 @@ struct SolverSetup {
 	int    escalated[kMaxBugs];
 	int    cap;
 	bool   telegraphs;
+	Link   link[kMaxBugs];          // what bug b does to the others while alive
 	bool   hints;                   // valgrind also tests the other bugs for Memory
 };
 
@@ -145,7 +146,13 @@ private:
 				double v = 1.0;
 				if (ph > 0.0) {
 					StateVec nr = r, ne = e, nm = m;
-					nr[b] = std::max(0, r[b] - s_.gain[t]);
+					bool hidden = false;         // (matches Game::hiddenBy)
+					for (int j = 0; j < s_.bugCount; ++j)
+						hidden = hidden || (j != b && r[j] > 0 && s_.link[j] == LINK_HIDES);
+					if (!hidden) nr[b] = std::max(0, r[b] - s_.gain[t]);
+					if (nr[b] == 0 && s_.link[b] == LINK_HELPS)
+						for (int j = 0; j < s_.bugCount; ++j)
+							if (j != b && nr[j] > 0) --nr[j];
 					nm[b] = (1 << t);            // it matched: category known
 					escalate(b, nr, ne);
 					v += ph * after(t, b, nr, ne, nm);
@@ -168,8 +175,17 @@ private:
 };
 
 // The distribution a player brings to a symptom before touching anything.
-inline void symptomPrior(const BugDefinition &bd, bool readsSymptoms, double q[CAT_COUNT]) {
+// `trusts` is a project whose advertised mix the player goes by when the
+// symptom says nothing to them, or -1 for a player who ignores it.
+inline void symptomPrior(const BugDefinition &bd, bool readsSymptoms, double q[CAT_COUNT],
+                         int trusts = -1) {
 	for (int c = 0; c < CAT_COUNT; ++c) q[c] = 0.0;
+	if (trusts >= 0 && !readsSymptoms && bd.readability != READ_PLAIN) {
+		const ProjectDefinition &pd = projectDef(trusts);
+		for (int i = 0; i < pd.bugPoolSize; ++i)
+			q[bugDef(pd.bugPool[i]).category] += 1.0 / pd.bugPoolSize;
+		return;
+	}
 	if (bd.readability == READ_PLAIN) {
 		q[bd.category] = 1.0;
 	} else if (bd.readability == READ_TECHNICAL) {
@@ -181,23 +197,26 @@ inline void symptomPrior(const BugDefinition &bd, bool readsSymptoms, double q[C
 	}
 }
 
-inline SolverSetup setupFor(const Game &g, bool readsSymptoms) {
+// With `bonus`, the bonus bug alone.
+inline SolverSetup setupFor(const Game &g, bool readsSymptoms, bool trusts = false, bool bonus = false) {
 	SolverSetup s;
 	const EncounterState &e = g.encounter();
-	s.bugCount = e.bugCount;
-	for (int b = 0; b < e.bugCount; ++b) {
+	s.bugCount = bonus ? 1 : e.bugCount;
+	for (int slot = 0; slot < s.bugCount; ++slot) {
+		const int b = bonus ? e.bugCount : slot;
 		const BugDefinition &bd = bugDef(e.bugs[b].def);
 		double q[CAT_COUNT];
-		symptomPrior(bd, readsSymptoms, q);
+		symptomPrior(bd, readsSymptoms, q, trusts ? e.project : -1);
 		// Anything already revealed in play overrides the symptom.
 		if (e.bugs[b].revealed) {
 			for (int c = 0; c < CAT_COUNT; ++c) q[c] = 0.0;
 			q[bd.category] = 1.0;
 		}
-		for (int c = 0; c < CAT_COUNT; ++c) s.q[b][c] = q[c];
-		s.escalationRate[b] = e.bugs[b].traits.rate;
-		s.escalated[b] = e.bugs[b].extra;
-		s.need[b] = std::max(0, g.needFor(b) - e.bugs[b].progress);
+		for (int c = 0; c < CAT_COUNT; ++c) s.q[slot][c] = q[c];
+		s.link[slot] = e.bugs[b].fixed ? LINK_NONE : e.bugs[b].traits.link;
+		s.escalationRate[slot] = e.bugs[b].traits.rate;
+		s.escalated[slot] = e.bugs[b].extra;
+		s.need[slot] = std::max(0, g.needFor(b) - e.bugs[b].progress);
 	}
 	for (int c = 0; c < CAT_COUNT; ++c) s.gain[c] = g.progressFor(c);
 	s.cap        = g.config().escalationCap;
@@ -215,13 +234,14 @@ inline int maskOf(const BugState &b) {
 
 // The board's current state, in the shape the solver wants -- `s` must be
 // the SolverSetup already built for `g` by setupFor().
-inline void initialState(const Game &g, const SolverSetup &s, StateVec &r, StateVec &e, StateVec &m) {
+inline void initialState(const Game &g, const SolverSetup &s, StateVec &r, StateVec &e, StateVec &m,
+                         bool bonus = false) {
 	const EncounterState &enc = g.encounter();
 	r.fill(0); e.fill(0); m.fill(0);
-	for (int b = 0; b < enc.bugCount; ++b) {
+	for (int b = 0; b < s.bugCount; ++b) {
 		r[b] = s.need[b];
 		e[b] = s.escalated[b];
-		m[b] = maskOf(enc.bugs[b]);
+		m[b] = maskOf(enc.bugs[bonus ? enc.bugCount : b]);
 	}
 }
 

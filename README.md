@@ -50,6 +50,11 @@ nothing is not a failure — it rules a category out, and the game says so in
 plain language underneath the real tool output. `valgrind` watches the whole
 program, so it also says whether the *other* bug is Memory.
 
+On most projects one bug hides or helps the other, so which one you fix first
+matters. With both fixed you can hand the project in for 100/100, or spend days
+on a bonus part for 125/125. The first bonus part also earns `make -j`: from then
+on the first command in every project costs no day.
+
 How long a bug takes and whether it spreads are dealt again every run, so the
 labels never give its category away. When the numbers on the screen show that a
 run can no longer be won, the game says so and `X` ends it. Losing shows what
@@ -61,7 +66,7 @@ or honestly ambiguous. Every category carries a text tag and a distinct shape,
 and a wrong command tells you what it eliminated. Knowing the tools saves you
 days; it is never required. That claim is [measured in simulation](TUNING.md): a
 modelled player who reads only the everyday symptoms, and plays the rest
-optimally, clears the milestone 63% of the time. It has not been tested on
+optimally, clears the milestone 69% of the time. It has not been tested on
 people.
 
 ## What is where
@@ -101,7 +106,7 @@ normal launch; add `--frames N` to make it exit by itself.
 
 Honestly judged against twelve traits, with numbers, in
 **[TUNING.md](TUNING.md)**. The short version: fairness is verified (a player
-who knows every category can clear every run the game deals: all 1 314 144
+who knows every category can clear every run the game deals: all 784 080
 different setups are checked, and one that needs more than 11 days is dealt
 again), autopilot is punished,
 all three commands get used — and the weakest trait is per-turn decision

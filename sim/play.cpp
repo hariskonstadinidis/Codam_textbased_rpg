@@ -110,13 +110,14 @@ static void screen(const Game &g) {
 	}
 	if (g.phase() == PHASE_ENCOUNTER) {
 		const EncounterState &e = g.encounter();
+		if (g.firstFree() && !e.commandsRun) std::printf("make -j: the first command here costs no day\n");
 		const ProjectDefinition &pd = projectDef(e.project);
 		std::printf("~/%s  %s\n", pd.id, pd.name);
-		for (int i = 0; i < e.bugCount; ++i) {
+		for (int i = 0; i < g.openBugs(); ++i) {
 			const BugState &b = e.bugs[i];
 			const BugDefinition &bd = bugDef(b.def);
 			const int need = g.needFor(i);
-			std::printf("  BUG %d  %s\n    %s\n", i + 1,
+			std::printf("  %s %d  %s\n    %s\n", i < e.bugCount ? "BUG" : "BONUS PART (optional), BUG", i + 1,
 			            b.fixed ? "FIXED" : b.revealed ? categoryTag(bd.category) : "[???]",
 			            bd.symptom);
 			if (!b.fixed && !b.revealed) {
@@ -132,6 +133,10 @@ static void screen(const Game &g) {
 				            : fast ? "!! spreads FAST if you work elsewhere"
 				                   : "!! spreads if you work elsewhere");
 			}
+			if (!b.fixed && b.traits.link != LINK_NONE)
+				std::printf("    %s\n", b.traits.link == LINK_HIDES
+				            ? "!! hides the other bug: nothing works on it until this is fixed"
+				            : "helps the other bug: fixing this gives it 1 progress");
 			std::printf("    progress %d/%d\n", std::min(b.progress, need), need);
 		}
 		std::printf("commands: ");

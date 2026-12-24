@@ -39,6 +39,16 @@ struct Config {
 	// likeliest command" and "the command that tells me most" differ.
 	bool valgrindHints       = true;
 
+	// Links: on this share of projects one bug hides the other (commands on it
+	// do nothing yet) or helps it (fixing one does 1 to the other).  This is
+	// what makes the order matter.  TUNING.md, iterations 15 and 16.
+	int  linkPercent         = 60;
+
+	// The bonus part: a third bug, optional, once the board is clear.  It is
+	// worth 125/125, and the first one also earns `make -j`: from then on the
+	// first command in every project costs no day.
+	bool bonusPart           = true;
+
 	// --- Skills (spec 5) -------------------------------------------------
 	int  maxLevel            = 3;
 	int  progressAtLv1       = 1;   // two hits to kill a bug
@@ -54,7 +64,7 @@ struct Config {
 
 	// --- Grades (spec 4) -------------------------------------------------
 	int  gradePass           = 100;
-	int  gradeFullClear      = 125; // earned by clearing with zero wrong commands
+	int  gradeFullClear      = 125; // earned by doing the bonus part too
 	int  gradeCheat          = -42; // the gag
 
 	// --- Content ---------------------------------------------------------

@@ -77,7 +77,7 @@ static double entropy(const Prior &pr) {
 static double actionValue(const Game &g, int bugIdx, int tool, const Prior &pr) {
 	const BugState &b = g.encounter().bugs[bugIdx];
 	const int need = g.needFor(bugIdx) - b.progress;
-	const int gain = std::min(g.progressFor(toolCategory(tool)), need);
+	const int gain = g.hiddenBy(bugIdx) >= 0 ? 0 : std::min(g.progressFor(toolCategory(tool)), need);
 	double v = pr.p[toolCategory(tool)] * gain;
 	if (gain >= need) v += 0.01 * pr.p[toolCategory(tool)]; // closing beats chipping
 	return v;
@@ -116,8 +116,8 @@ struct TurnClass {
 
 static const double kCloseBand = 0.35; // days
 
-static TurnClass measureTurn(const Game &g, bool readsSymptoms) {
-	SolverSetup setup = setupFor(g, readsSymptoms);
+static TurnClass measureTurn(const Game &g, bool readsSymptoms, bool trusts) {
+	SolverSetup setup = setupFor(g, readsSymptoms, trusts);
 	EncounterSolver solver(setup);
 	StateVec r, e, m;
 	initialState(g, setup, r, e, m);
@@ -156,6 +156,7 @@ enum StratId {
 	S_ONENOTE,     // always its single strongest tool, forever
 	S_LAY,         // plain symptoms only, plays greedily
 	S_LAYEXPERT,   // plain symptoms only, plays the encounter optimally
+	S_LAYTRUST,    // the same, but goes by what the project is mostly made of
 	S_CODER,       // reads every symptom, plays greedily
 	S_CODEEXPERT,  // reads every symptom, plays the encounter optimally
 	S_CODEEXPERT_STACK, // TEMPORARY (trait 4 A/B, see GAME_DESIGN_AUDIT.md):
@@ -168,7 +169,7 @@ enum StratId {
 };
 
 static const char *kStratName[S_COUNT] = {
-	"random", "stubborn", "one-note", "lay", "lay-expert",
+	"random", "stubborn", "one-note", "lay", "lay-expert", "lay-trusting",
 	"coder", "coder-expert", "coder-expert-stack", "lay-expert-stack", "perfect"
 };
 
@@ -215,8 +216,9 @@ static Action pickCommandByValue(const Game &g, bool readsSymptoms) {
 // Plays the encounter exactly as well as it can be played given only what a
 // player is allowed to know.  The gap between this and `informed` is the room
 // the game leaves for skill.
-static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient = false) {
-	SolverSetup setup = setupFor(g, readsSymptoms);
+static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient = false,
+                            bool trusts = false) {
+	SolverSetup setup = setupFor(g, readsSymptoms, trusts);
 	if (omniscient) {
 		// Collapse the prior onto the truth: the perfect player knows.
 		const EncounterState &ee = g.encounter();
@@ -235,7 +237,8 @@ static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient =
 	put(&setup.bugCount, sizeof(setup.bugCount));
 	for (int b = 0; b < setup.bugCount; ++b) {
 		put(setup.q[b], sizeof(setup.q[b]));
-		const int v[6] = {setup.need[b], setup.escalationRate[b], setup.escalated[b], r[b], e[b], m[b]};
+		const int v[7] = {setup.need[b], setup.escalationRate[b], setup.escalated[b], r[b], e[b], m[b],
+		                  setup.link[b]};
 		put(v, sizeof(v));
 	}
 	put(setup.gain, sizeof(setup.gain));
@@ -257,6 +260,22 @@ static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient =
 	return a;
 }
 
+static Action pass() { Action a; a.kind = ACT_EVALUATE; return a; }
+
+// Fewest days for the projects in `mask` once the current one is handed in.
+static int afterPass(const Game &g, unsigned mask, bool firstFree) {
+	if (!mask) return 0;
+	int best = 1 << 20;
+	if (g.upgradesLeft() > 0)
+		for (int s = 0; s < CAT_COUNT; ++s) {
+			if (g.stats().level[s] >= g.config().maxLevel) continue;
+			PlayerStats st = g.stats(); st.level[s]++;
+			best = std::min(best, g.bestLine(st, mask, g.upgradesLeft() - 1, firstFree, g.hasBonus()));
+		}
+	else best = g.bestLine(g.stats(), mask, 0, firstFree, g.hasBonus());
+	return best;
+}
+
 static Action perfectAction(const Game &g) {
 	Action a;
 	if (g.phase() == PHASE_PROJECT_SELECT) {
@@ -266,22 +285,12 @@ static Action perfectAction(const Game &g) {
 			mask |= (1u << g.projectsRemaining()[i]);
 		int bestP = g.projectsRemaining()[0], bestD = 1 << 20;
 		for (size_t i = 0; i < g.projectsRemaining().size(); ++i) {
-			int p = g.projectsRemaining()[i];
-			unsigned rest = mask & ~(1u << p);
-			int d = g.idealDaysFor(p, g.stats());
-			if (rest) {
-				int inner = 1 << 20;
-				if (g.upgradesLeft() > 0) {
-					for (int s = 0; s < CAT_COUNT; ++s) {
-						if (g.stats().level[s] >= g.config().maxLevel) continue;
-						PlayerStats st = g.stats(); st.level[s]++;
-						inner = std::min(inner, g.bestLine(st, rest, g.upgradesLeft() - 1));
-					}
-				} else {
-					inner = g.bestLine(g.stats(), rest, 0);
-				}
-				d += inner;
-			}
+			const int p = g.projectsRemaining()[i];
+			const unsigned rest = mask & ~(1u << p);
+			int d = afterPass(g, rest, g.firstFree());
+			if (rest && !g.firstFree() && g.hasBonus())
+				d = std::min(d, g.bonusDaysFor(p, g.stats()) + afterPass(g, rest, true));
+			d += g.idealDaysFor(p, g.stats());
 			if (d < bestD) { bestD = d; bestP = p; }
 		}
 		a.kind = ACT_SELECT_PROJECT; a.project = bestP;
@@ -295,7 +304,7 @@ static Action perfectAction(const Game &g) {
 		for (int s = 0; s < CAT_COUNT; ++s) {
 			if (g.stats().level[s] >= g.config().maxLevel) continue;
 			PlayerStats st = g.stats(); st.level[s]++;
-			int d = g.bestLine(st, mask, g.upgradesLeft() - 1);
+			int d = g.bestLine(st, mask, g.upgradesLeft() - 1, g.firstFree(), g.hasBonus());
 			if (d < bestD) { bestD = d; bestS = s; }
 		}
 		a.kind = ACT_UPGRADE; a.skill = (bestS < 0 ? 0 : bestS);
@@ -307,8 +316,38 @@ static Action perfectAction(const Game &g) {
 	for (int b = 0; b < g.encounter().bugCount; ++b)
 		if (!g.encounter().bugs[b].fixed) anyOpen = true;
 	if (anyOpen) return solverCommand(g, true, true);
-	a.kind = ACT_EVALUATE;
-	return a;
+	if (g.encounter().bonusOpen && !g.bonusDone() && !g.firstFree() && g.projectsRemaining().size() > 1) {
+		const int at = g.encounter().bugCount;
+		const BugState &b = g.encounter().bugs[at];
+		const int cat = bugDef(b.def).category, gain = g.progressFor(cat);
+		unsigned rest = 0;
+		for (size_t i = 0; i < g.projectsRemaining().size(); ++i)
+			if (g.projectsRemaining()[i] != g.encounter().project) rest |= 1u << g.projectsRemaining()[i];
+		const int cost = (g.needFor(at) - b.progress + gain - 1) / gain;
+		if (cost + afterPass(g, rest, true) < afterPass(g, rest, false)) {
+			a.kind = ACT_COMMAND; a.bug = at; a.tool = cat;
+			return a;
+		}
+	}
+	return pass();
+}
+
+// The bonus part is worth it when it should take fewer days than it saves,
+// one for every project still to come.
+static Action bonusOrPass(const Game &g, bool readsSymptoms, bool trusts) {
+	const int later = static_cast<int>(g.projectsRemaining().size()) - 1;
+	if (!g.encounter().bonusOpen || g.bonusDone() || g.firstFree() || later < 1) return pass();
+	const SolverSetup setup = setupFor(g, readsSymptoms, trusts, true);
+	StateVec r, e, m;
+	initialState(g, setup, r, e, m, true);
+	EncounterSolver solver(setup);
+	std::vector<ActionValue> av;
+	solver.actions(r, e, m, av);
+	Action a; a.kind = ACT_COMMAND; a.bug = g.encounter().bugCount;
+	double best = 1e18;
+	for (size_t i = 0; i < av.size(); ++i)
+		if (av[i].days < best) { best = av[i].days; a.tool = av[i].tool; }
+	return best < later - 1e-9 ? a : pass();
 }
 
 static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem) {
@@ -323,7 +362,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 
 	if (g.phase() == PHASE_PROJECT_SELECT) {
 		if (s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK ||
-		    s == S_LAYEXPERT || s == S_LAYEXPERT_STACK) {
+		    s == S_LAYEXPERT || s == S_LAYTRUST || s == S_LAYEXPERT_STACK) {
 			// Play to your strength: open the project most likely to be full
 			// of the thing you are already good at.
 			int bestP = g.projectsRemaining()[0];
@@ -351,7 +390,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 			return a;
 		}
 		if (s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK ||
-		    s == S_LAYEXPERT || s == S_LAYEXPERT_STACK) {
+		    s == S_LAYEXPERT || s == S_LAYTRUST || s == S_LAYEXPERT_STACK) {
 			// Upgrade whichever Lv1 skill the projects you have left are most
 			// likely to demand.
 			unsigned mask = 0;
@@ -386,7 +425,11 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 	bool clear = true;
 	for (int b = 0; b < g.encounter().bugCount; ++b)
 		if (!g.encounter().bugs[b].fixed) clear = false;
-	if (clear) { Action a; a.kind = ACT_EVALUATE; return a; }
+	if (clear) {
+		const bool expert = s == S_LAYEXPERT || s == S_LAYTRUST || s == S_CODEEXPERT ||
+		                    s == S_LAYEXPERT_STACK || s == S_CODEEXPERT_STACK;
+		return expert ? bonusOrPass(g, readsSymptoms(s), s == S_LAYTRUST) : pass();
+	}
 
 	if (s == S_ONENOTE) {
 		int bestT = 0;
@@ -413,6 +456,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 	}
 
 	if (s == S_LAYEXPERT || s == S_LAYEXPERT_STACK) return solverCommand(g, false);
+	if (s == S_LAYTRUST) return solverCommand(g, false, false, true);
 	if (s == S_CODEEXPERT || s == S_CODEEXPERT_STACK) return solverCommand(g, true);
 	return pickCommandByValue(g, readsSymptoms(s));
 }
@@ -435,6 +479,7 @@ struct Stats {
 	long long encounters = 0, distinctToolSum = 0;
 	long long grade125 = 0, gradePass = 0;
 	long long perfectSum = 0;
+	long long bonusOffered = 0, bonusTaken = 0, bonusDays = 0;
 	long long overPerfect = 0;   // days spent above the run's own perfect line
 	// Diagnostic only (see GAME_DESIGN_AUDIT.md): is the tie rate explained
 	// by boards where no unfixed bug escalates -- provably order-invariant
@@ -474,7 +519,7 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 			for (int b = 0; b < g.encounter().bugCount; ++b)
 				if (!g.encounter().bugs[b].fixed) clear = false;
 			if (!clear) {
-				TurnClass tc = measureTurn(g, readsSymptoms(s));
+				TurnClass tc = measureTurn(g, readsSymptoms(s), s == S_LAYTRUST);
 				st.turns++;
 				st.marginSum += tc.margin;
 				if (tc.obvious) st.obvious++;
@@ -513,6 +558,7 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 		if (a.kind == ACT_UPGRADE && upgradeCount < 2) upgradePicks[upgradeCount++] = a.skill;
 		if (a.kind == ACT_COMMAND) {
 			st.toolUse[a.tool]++;
+			if (a.bug == g.encounter().bugCount) st.bonusDays++;
 			if (g.encounter().project != lastProject) {
 				if (lastProject >= 0) {
 					st.encounters++;
@@ -527,6 +573,10 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 			if (a.tool == lastTool && a.bug == lastBug) st.repeatTurns++;
 			lastTool = a.tool;
 			lastBug  = a.bug;
+		}
+		if (a.kind == ACT_EVALUATE && g.encounter().bonusOpen && g.projectsRemaining().size() > 1) {
+			st.bonusOffered++;
+			if (g.bonusDone()) st.bonusTaken++;
 		}
 		if (!g.apply(a)) {
 			// Illegal choice (out of days): fall back to whatever is legal.
@@ -585,6 +635,7 @@ static void merge(Stats &a, const Stats &b) {
 	a.repeatTurns += b.repeatTurns; a.consecutive += b.consecutive;
 	a.encounters += b.encounters; a.distinctToolSum += b.distinctToolSum;
 	a.grade125 += b.grade125; a.gradePass += b.gradePass;
+	a.bonusOffered += b.bonusOffered; a.bonusTaken += b.bonusTaken; a.bonusDays += b.bonusDays;
 	a.perfectSum += b.perfectSum; a.overPerfect += b.overPerfect;
 	for (int k = 0; k < 3; ++k) { a.turnsByEsc[k] += b.turnsByEsc[k]; a.tieByEsc[k] += b.tieByEsc[k]; }
 	a.tieAllRevealed += b.tieAllRevealed; a.tieSomeUncertain += b.tieSomeUncertain;
@@ -685,6 +736,9 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 	if (gr)
 		std::printf("               grades 125/125 on %4.1f%% of passed projects\n",
 		            100.0 * s.grade125 / gr);
+	if (s.bonusOffered)
+		std::printf("               bonus part done on %.1f%% of projects with more to come, %.2f days a run\n",
+		            100.0 * s.bonusTaken / s.bonusOffered, static_cast<double>(s.bonusDays) / s.runs);
 	long long cmds = s.toolUse[0] + s.toolUse[1] + s.toolUse[2];
 	if (cmds && s.encounters)
 		std::printf("               repeat same button back-to-back %4.1f%%   "
@@ -799,6 +853,8 @@ int main(int argc, char **argv) {
 		else if (a == "--bugs" && i + 1 < argc)     cfg.bugsPerBoard = std::atoi(argv[++i]);
 		else if (a == "--eval-pass" && i + 1 < argc) cfg.evalCostOnPass = std::atoi(argv[++i]);
 		else if (a == "--eval-fail" && i + 1 < argc) cfg.evalCostOnFail = std::atoi(argv[++i]);
+		else if (a == "--links" && i + 1 < argc)    cfg.linkPercent = std::atoi(argv[++i]);
+		else if (a == "--no-bonus")                 cfg.bonusPart = false;
 		else if (a == "--no-hints")                 cfg.valgrindHints = false;
 		else if (a == "--no-lv3")                   cfg.lv3RevealsCategory = false;
 		else if (a == "--telegraphs" && i + 1 < argc) cfg.telegraphs = std::atoi(argv[++i]) != 0;

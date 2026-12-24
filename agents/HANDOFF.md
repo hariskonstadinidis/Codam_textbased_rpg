@@ -18,6 +18,9 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
   run, valgrind hints at the other bug, 11 days, lost runs can be ended with X,
   and the blackhole screen shows the bugs. The game runs full screen.
 
+- Iteration 16: linked bugs, an optional bonus part (125/125, earns make -j) and
+  symptoms that match the project's advertised mix.
+
 ## Next steps
 1. Verifier: update `tests/web/run.mjs` for the new layout using
    `window.codamState.targets`, drop the old 104x36 grid assumptions, default

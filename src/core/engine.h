@@ -43,7 +43,19 @@ public:
 	// Cheapest total for the projects in `mask`, playing order and upgrades
 	// optimally with full knowledge.  The harness uses this to ask whether a
 	// decision the player is offered actually matters.
-	int  bestLine(PlayerStats st, unsigned mask, int upgradesLeft) const;
+	// `firstFree` is whether `make -j` is owned; `bonus` whether the line may
+	// stop to earn it.
+	int  bestLine(PlayerStats st, unsigned mask, int upgradesLeft,
+	              bool firstFree = false, bool bonus = false) const;
+	// Days the bonus part of a project takes, knowing its category.
+	int  bonusDaysFor(int project, const PlayerStats &st) const;
+	bool hasBonus() const { return cfg_.bonusPart && cfg_.bugsPerBoard < 4; }
+	bool firstFree() const { return firstFree_; }
+	// Bugs a command may be aimed at: the board's, then the bonus once open.
+	int  openBugs() const { return enc_.bugCount + (enc_.bonusOpen ? 1 : 0); }
+	bool bonusDone() const { return enc_.bonusOpen && enc_.bugs[enc_.bugCount].fixed; }
+	// The unfixed bug that keeps commands on `bug` from working, or -1.
+	int  hiddenBy(int bug) const;
 	// The best line for the whole run, computed at run start.  The number the
 	// summary screen holds the player against.
 	int  perfectDays() const { return record_.perfectDays; }
@@ -82,6 +94,8 @@ private:
 	void  hintAtOthers(int target);
 	void  warnIfLost();
 	void  dealTraits(int attempt);
+	void  openBonus();
+	void  progressBug(int bug, int gain);
 	void  escalateOthers(int spared);
 	int   needOf(const BugState &b) const;
 	// Fewest command-days to clear the remaining `n` (one entry per bug),
@@ -90,7 +104,7 @@ private:
 	// GAME_DESIGN_AUDIT.md, "bugs per board".
 	int   searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<int> &gain,
 	                  const std::vector<int> &escRate, std::vector<int> &memo,
-	                  int nBucket, int eBucket) const;
+	                  const std::vector<Link> &link, int nBucket, int eBucket) const;
 	void  doEvaluate();
 	void  doUpgrade(int skill);
 	void  passProject();
@@ -122,6 +136,7 @@ private:
 	BugTraits        traits_[8][4];          // how each of them behaves this run
 	int              redeals_      = 0;
 	bool             lostShown_    = false;
+	bool             firstFree_    = false;
 	int              cheatShown_   = 0;
 	int              missVariant_  = 0;
 };

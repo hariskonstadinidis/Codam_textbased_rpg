@@ -172,9 +172,11 @@ struct Ui {
 		if (!game.apply(a)) return;
 		if (game.day() != before) bump(a.kind == ACT_COMMAND ? 3.0f : 5.0f);
 		if (game.phase() == PHASE_BLACKHOLE) bump(14.0f);
+		if (a.kind == ACT_SELECT_PROJECT) // a new board: aim at a bug that can be worked on
+			targetBug = game.hiddenBy(0) > 0 ? game.hiddenBy(0) : 0;
 		// Keep the target on something that still needs work.
 		if (game.phase() == PHASE_ENCOUNTER && game.encounter().bugs[targetBug].fixed) {
-			for (int b = 0; b < game.encounter().bugCount; ++b)
+			for (int b = 0; b < game.openBugs(); ++b)
 				if (!game.encounter().bugs[b].fixed) { targetBug = b; break; }
 		}
 		menuIndex = 0;

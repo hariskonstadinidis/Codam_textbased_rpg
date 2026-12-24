@@ -254,8 +254,8 @@ static const BugDefinition kBugs[] = {
  "(More stack frames follow...)",
  "ft_lstclear walks the list now instead of falling down it."},
 
-{"libft_atoi_sign", CAT_RUN, READ_PLAIN, CAT_RUN, false,
- "Hand the code a negative number and it hands back a positive one.",
+{"libft_atoi_sign", CAT_RUN, READ_TECHNICAL, CAT_RUN, false,
+ "ft_atoi(\"-42\") returns 42. The sign is parsed, then dropped.",
  "(gdb) break ft_atoi\n"
  "Breakpoint 1, ft_atoi (str=0x555555556004 \"-42\") at ft_atoi.c:19\n"
  "19          while (*str == '-' || *str == '+')\n"
@@ -414,9 +414,10 @@ static const BugDefinition kBugs[] = {
  "write(2, \"sudo: unable to open log file\", 29) = 29",
  "The log directory belongs to the user that has to write in it."},
 // ------------------------------------------- milestone 1, second set -------
-// Appended after Born2beroot so that no earlier index moves.  Each entry has
-// a sibling above with the same category, readability, decoy, escalation and
-// need, so every pool keeps its mix.  Keep it that way when adding more.
+// Appended after Born2beroot so that no earlier index moves.  The project
+// screen tells the player what a project is mostly made of, so the bugs that
+// are hard to read must follow the same mix: 3/2/1 in Libft, 2/2/2 in
+// get_next_line, 1/3/2 in ft_printf (MEM/RUN/SYS).  A unit test checks it.
 
 // ---------------------------------------------------------------- Libft ----
 {"libft_strtrim_leak", CAT_MEM, READ_PLAIN, CAT_MEM, true,
@@ -428,8 +429,8 @@ static const BugDefinition kBugs[] = {
  "==4242== LEAK SUMMARY: definitely lost: 6 bytes in 1 blocks",
  "The middle copy ft_strtrim made is freed before it returns."},
 
-{"libft_substr_short", CAT_MEM, READ_TECHNICAL, CAT_MEM, false,
- "ft_substr mallocs len bytes for a string of len characters.",
+{"libft_substr_short", CAT_MEM, READ_PLAIN, CAT_MEM, false,
+ "It borrows too little memory and writes one letter past the end of it.",
  "==4242== Invalid write of size 1\n"
  "==4242==    at 0x109262: ft_substr (ft_substr.c:29)\n"
  "==4242==  Address 0x4a8c045 is 0 bytes after a block of size 5 alloc'd\n"
@@ -456,8 +457,8 @@ static const BugDefinition kBugs[] = {
  "$2 = 1",
  "The comparison stops at n characters, not one early."},
 
-{"libft_itoa_zero", CAT_RUN, READ_PLAIN, CAT_RUN, false,
- "Ask the code to turn zero into text and the answer comes out empty.",
+{"libft_itoa_zero", CAT_RUN, READ_TECHNICAL, CAT_RUN, false,
+ "ft_itoa(0) returns an empty string: the digit loop never runs.",
  "(gdb) break ft_itoa\n"
  "Breakpoint 1, ft_itoa (n=0) at ft_itoa.c:34\n"
  "34          len = ft_digits(n);\n"
@@ -467,8 +468,8 @@ static const BugDefinition kBugs[] = {
  "$1 = 0",
  "Zero has one digit. ft_digits agrees now."},
 
-{"libft_dup_leak", CAT_SYS, READ_AMBIGUOUS, CAT_MEM, false,
- "A long job gets partway through, then nothing new can be had.",
+{"libft_dup_leak", CAT_SYS, READ_PLAIN, CAT_SYS, false,
+ "It keeps asking the machine for new channels until the machine refuses.",
  "dup(1)                                  = 1021\n"
  "write(1021, \"line\\n\", 5)                = 5\n"
  "dup(1)                                  = 1022\n"
@@ -556,8 +557,8 @@ static const BugDefinition kBugs[] = {
  "$1 = -2147483648",
  "The number is widened to long before its sign is flipped.", 3},
 
-{"printf_unsigned_sign", CAT_RUN, READ_PLAIN, CAT_RUN, false,
- "Ask the code for a huge unsigned number and it answers with a negative one.",
+{"printf_unsigned_sign", CAT_RUN, READ_TECHNICAL, CAT_RUN, false,
+ "%u with UINT_MAX prints -1: the argument is read as a signed int.",
  "(gdb) break ft_putunsigned\n"
  "Breakpoint 1, ft_putunsigned (n=-1) at ft_putunsigned.c:13\n"
  "13          if (n > 9)\n"
@@ -567,8 +568,8 @@ static const BugDefinition kBugs[] = {
  "$1 = 4294967295",
  "%u takes an unsigned int, all the way down."},
 
-{"printf_uninit", CAT_MEM, READ_AMBIGUOUS, CAT_RUN, true,
- "The very same call prints something different almost every time.",
+{"printf_uninit", CAT_MEM, READ_PLAIN, CAT_MEM, true,
+ "It prints whatever was left over in memory it never filled in.",
  "==4242== Conditional jump or move depends on uninitialised value(s)\n"
  "==4242==    at 0x109412: ft_printf (ft_printf.c:48)\n"
  "==4242==    by 0x1095A0: main (main.c:11)\n"

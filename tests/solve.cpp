@@ -1,5 +1,6 @@
 // Prints the keys that win a given seed, for driving a real front end:
-//   solve SEED [--deadline N]   ->  "<skill> <days> k k k ..."
+//   solve SEED [--bonus]   ->  "<skill> <days> k k k ..."
+// With --bonus it also does the first project's bonus part.
 // Keys are the ones the game reads after "pick your first project".
 
 #include <cstdio>
@@ -53,6 +54,12 @@ int main(int argc, char **argv) {
 			a.tool = bugDef(g.encounter().bugs[a.bug].def).category;
 			keys += " " + std::to_string(a.bug + 1) + " " + std::string(1, "vgs"[a.tool]);
 			g.apply(a);
+		}
+		while (k == 0 && argc > 2 && std::string(argv[2]) == "--bonus" && !g.bonusDone()) {
+			a = Action(); a.kind = ACT_COMMAND; a.bug = g.encounter().bugCount;
+			a.tool = bugDef(g.encounter().bugs[a.bug].def).category;
+			keys += " " + std::to_string(a.bug + 1) + " " + std::string(1, "vgs"[a.tool]);
+			if (!g.apply(a)) break;
 		}
 		a = Action(); a.kind = ACT_EVALUATE;
 		keys += " e";

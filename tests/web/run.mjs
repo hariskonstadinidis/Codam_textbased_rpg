@@ -280,8 +280,8 @@ function lossSteps() {
   return s;
 }
 
-function winSteps(seed) {
-  const keys = execFileSync(SOLVE, [String(seed)]).toString().trim().split(' ').slice(2);
+function winSteps(seed, ...how) {
+  const keys = execFileSync(SOLVE, [String(seed), ...how]).toString().trim().split(' ').slice(2);
   const out = []; let phase = 'select', projects = 0;
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -449,6 +449,34 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     await press(b, method, step('r', 46, 23)); await sleep(500);
     if (await b.phase() !== 'select' || (await b.hook()).day !== 0) bad.push('running it again does not go straight to the projects');
     check('browser', !bad.length, `${view.name} lost run can be ended`, bad.join('; '));
+  });
+
+for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
+  add('browser', `${view.name}-bonus`, view, async b => {
+    await b.load(method);
+    await login(b, method, 'jdoe');
+    const bad = [], day = async () => (await b.hook()).day;
+    let started = false, free = false;
+    for (const s of winSteps((await b.hook()).seed, '--bonus')) {
+      if (s.key === '3' && !started && await b.phase() === 'encounter') { // not project 3
+        started = true;
+        await b.save('bonus');
+      }
+      const first = started && await b.phase() === 'select', from = await day();
+      await press(b, method, s);
+      if (first) { // the project is open: its first command is on the house
+        await b.save('free');
+        await press(b, method, step('v', 13, 32));
+        if (await day() !== from) bad.push('make -j does not make the first command free');
+        await press(b, method, step('v', 13, 32));
+        if (await day() !== from + 1) bad.push('the command after the free one does not cost its day');
+        free = true;
+        break;
+      }
+    }
+    if (!started || !free) bad.push('the bonus part never came up');
+    if (b.missing.size) bad.push(`no on-screen button for: ${[...b.missing].join(' ')}`);
+    check('browser', !bad.length, `${view.name} bonus part earns make -j`, bad.join('; '));
   });
 
 add('browser', 'desktop-desk', DESKTOP, async b => {
