@@ -1,208 +1,91 @@
 #pragma once
 
 // ============================================================================
-//  Every sound is synthesised here at start-up: no audio files, no licences.
-//  Natively raylib plays them; on the web the page does (see web/shell.html).
+//  Every sound is a recording of a real thing: a mechanical keyboard, a mouse
+//  button, a lock, a switch.  They are cut and packed by tools/sounds.py into
+//  assets/sounds.wav.  Natively raylib plays them; on the web the page does (see
+//  web/shell.html), so that a key sounds without waiting for a frame.
 // ============================================================================
 
-#include <cmath>
 #include <cstdint>
-#include <vector>
 
+#include "raylib.h"
 #if defined(PLATFORM_WEB)
 #include <emscripten/emscripten.h>
-#else
-#include "raylib.h"
 #endif
 
 #include "settings.h"
+#include "sound_clips.h"
 
 namespace codam {
-
-enum SoundId {
-	SND_KEY = 0,       // SND_KEY .. SND_KEY + KEY_VARIANTS - 1
-	SND_SPACE = 8, SND_ENTER, SND_OPEN, SND_PASS, SND_ERROR, SND_DOOM,
-	SND_ROLL, // the trackball: a loop, played by the page while the mouse moves
-	SND_UP,            // SND_UP .. SND_UP + UP_VARIANTS - 1, then the wide keys'
-	SND_UP_WIDE = SND_UP + 4,
-	SND_COUNT
-};
-static const int KEY_VARIANTS = 8, UP_VARIANTS = 4;
-static const int SOUND_RATE = 22050;
-
-struct Synth {
-	uint32_t noise = 0x2545F491u;
-	float rnd() { // -1..1, the same every start-up
-		noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5;
-		return static_cast<float>(noise & 0xFFFF) / 32767.5f - 1.0f;
-	}
-
-	// A mechanical switch.  Going down: the click of the leaf, then the cap
-	// hitting the plate, which rings in a few short modes, and a trace of the
-	// spring.  `size` is 1 for a letter and more for the wide keys, whose
-	// stabiliser lands a moment after them.
-	std::vector<float> down(float tone, float size) {
-		std::vector<float> s(static_cast<size_t>((0.085f + 0.03f * size) * SOUND_RATE));
-		const float hit = 0.007f + 0.001f * rnd(), second = hit + 0.011f;
-		float last = 0.0f, low = 0.0f;
-		const auto mode = [](float t, float hz, float decay) {
-			return t < 0 ? 0.0f : std::sin(6.2831853f * hz * t) * std::exp(-t / decay);
-		};
-		const auto burst = [](float t, float decay) { return t < 0 ? 0.0f : std::exp(-t / decay); };
-		for (size_t i = 0; i < s.size(); ++i) {
-			const float t = static_cast<float>(i) / SOUND_RATE, n = rnd(), h = t - hit;
-			const float high = n - last;
-			last = n;
-			low += 0.35f * (n - low);
-			float v = high * burst(t, 0.0007f) * 0.30f + mode(t, 3100.0f * tone, 0.0018f) * 0.16f
-			        + low * burst(h, 0.0030f) * 0.75f
-			        + mode(h, 205.0f * tone / size, 0.016f * size) * 0.62f
-			        + mode(h, 610.0f * tone / size, 0.0085f) * 0.30f
-			        + mode(h, 1240.0f * tone, 0.0042f) * 0.20f
-			        + mode(h, 2350.0f * tone, 0.022f) * 0.018f;
-			if (size > 1.0f) v += low * burst(t - second, 0.0028f) * 0.38f +
-			                      mode(t - second, 830.0f * tone, 0.006f) * 0.13f;
-			s[i] = v * 0.62f * std::min(1.0f, (s.size() - i) / 200.0f);
-		}
-		return s;
-	}
-
-	// Coming back up: lighter, higher, and over sooner.
-	std::vector<float> up(float tone, float size) {
-		std::vector<float> s(static_cast<size_t>(0.045f * SOUND_RATE));
-		float low = 0.0f;
-		for (size_t i = 0; i < s.size(); ++i) {
-			const float t = static_cast<float>(i) / SOUND_RATE;
-			low += 0.55f * (rnd() - low);
-			s[i] = (low * std::exp(-t / 0.0017f) * 0.55f +
-			        std::sin(6.2831853f * 470.0f * tone / size * t) * std::exp(-t / 0.0075f) * 0.26f +
-			        std::sin(6.2831853f * 1720.0f * tone * t) * std::exp(-t / 0.0035f) * 0.18f)
-			       * 0.5f * std::min(1.0f, (s.size() - i) / 100.0f);
-		}
-		return s;
-	}
-
-	// Soft notes, one after another; `square` mixes in an old-terminal edge.
-	std::vector<float> notes(const float *hz, int n, float each, float square) {
-		std::vector<float> s;
-		for (int k = 0; k < n; ++k)
-			for (int i = 0; i < static_cast<int>(each * SOUND_RATE); ++i) {
-				const float t = static_cast<float>(i) / SOUND_RATE;
-				const float w = std::sin(6.2831853f * hz[k] * t);
-				const float env = std::min(1.0f, t / 0.004f) * std::exp(-t / (each * 0.45f));
-				s.push_back(((1.0f - square) * w + square * (w > 0 ? 0.6f : -0.6f)) * env * 0.35f);
-			}
-		return s;
-	}
-
-	std::vector<float> doom() {
-		std::vector<float> s(static_cast<size_t>(1.4f * SOUND_RATE));
-		float phase = 0.0f;
-		for (size_t i = 0; i < s.size(); ++i) {
-			const float t = static_cast<float>(i) / SOUND_RATE;
-			phase += 6.2831853f * (180.0f * std::exp(-t / 0.7f) + 30.0f) / SOUND_RATE;
-			s[i] = (std::sin(phase) * 0.6f + rnd() * 0.05f) * (1.0f - t / 1.4f) * 0.7f;
-		}
-		return s;
-	}
-
-	// A heavy ball turning on its bearings: a low rumble and small uneven ticks.
-	// The end is blended into the start, so that it loops without a seam.
-	std::vector<float> roll() {
-		const int n = SOUND_RATE * 3 / 2, fade = SOUND_RATE / 10;
-		std::vector<float> s(static_cast<size_t>(n + fade));
-		float low = 0.0f, lower = 0.0f, tick = 0.0f, hz = 1500.0f, t = 0.0f;
-		int next = 0;
-		for (int i = 0; i < n + fade; ++i, t += 1.0f / SOUND_RATE) {
-			low += 0.10f * (rnd() - low);
-			lower += 0.10f * (low - lower);
-			if (--next <= 0) {
-				next = static_cast<int>(SOUND_RATE * (0.021f + 0.009f * rnd()));
-				tick = 0.10f + 0.05f * rnd();
-				hz = 1500.0f + 450.0f * rnd();
-				t = 0.0f;
-			}
-			s[i] = lower * 1.9f + tick * std::sin(6.2831853f * hz * t) * std::exp(-t / 0.0016f);
-		}
-		for (int i = 0; i < fade; ++i) {
-			const float k = static_cast<float>(i) / fade;
-			s[i] = s[i] * k + s[n + i] * (1.0f - k);
-		}
-		s.resize(n);
-		return s;
-	}
-
-	std::vector<float> make(int id) {
-		static const float kOpen[] = {660.0f, 880.0f};
-		static const float kPass[] = {523.0f, 659.0f, 784.0f, 1047.0f};
-		static const float kErr[]  = {196.0f, 147.0f};
-		if (id < SND_SPACE)
-			return down(0.90f + 0.03f * ((id * 3) % 8), 1.0f);
-		if (id == SND_SPACE) return down(0.88f, 1.55f);
-		if (id == SND_ENTER) return down(1.0f, 1.3f);
-		if (id == SND_UP_WIDE) return up(0.95f, 1.3f);
-		if (id >= SND_UP)    return up(0.92f + 0.05f * (id - SND_UP), 1.0f);
-		if (id == SND_OPEN)  return notes(kOpen, 2, 0.05f, 0.15f);
-		if (id == SND_PASS)  return notes(kPass, 4, 0.11f, 0.10f);
-		if (id == SND_ERROR) return notes(kErr, 2, 0.14f, 0.55f);
-		if (id == SND_ROLL)  return roll();
-		return doom();
-	}
-};
 
 class Speaker {
 public:
 	void open() {
-		Synth synth;
-#if !defined(PLATFORM_WEB)
+#if defined(PLATFORM_WEB)
+		Wave all = LoadWave("sounds.wav");
+#else
 		InitAudioDevice();
 		if (!IsAudioDeviceReady()) return;
+		Wave all = LoadWave("assets/sounds.wav");
 #endif
-		for (int id = 0; id < SND_COUNT; ++id) {
-			std::vector<float> s = synth.make(id);
+		const SoundClip &last = kClips[CLIP_COUNT - 1];
+		const bool whole = all.data && all.sampleSize == 16 && all.channels == 1 &&
+		                   static_cast<int>(all.frameCount) >= last.at + last.length;
+		for (int id = 0; whole && id < CLIP_COUNT; ++id) {
+			short *from = static_cast<short *>(all.data) + kClips[id].at;
 #if defined(PLATFORM_WEB)
-			EM_ASM({ window.codamAudio.load($0, HEAPF32.slice($1 >> 2, ($1 >> 2) + $2), $3); },
-			       id, s.data(), static_cast<int>(s.size()), SOUND_RATE);
+			EM_ASM({ window.codamAudio.load($0, HEAP16.slice($1 >> 1, ($1 >> 1) + $2), $3); },
+			       id, from, kClips[id].length, all.sampleRate);
 #else
-			Wave w = { static_cast<unsigned int>(s.size()), SOUND_RATE, 32, 1, s.data() };
+			Wave w = all;
+			w.frameCount = static_cast<unsigned int>(kClips[id].length);
+			w.data = from;
 			sounds_[id] = LoadSoundFromWave(w);
 #endif
 		}
 #if defined(PLATFORM_WEB)
-		EM_ASM({
-			var a = window.codamAudio;
-			a.rollId = $0; a.space = $1; a.enter = $2; a.up = $3; a.upWide = $4;
-		}, SND_ROLL, SND_SPACE, SND_ENTER, SND_UP, SND_UP_WIDE);
+		// In the order the page names them.
+		const SoundBank banks[] = {BANK_KEY, BANK_KEY_UP, BANK_WIDE, BANK_WIDE_UP,
+		                           BANK_MOUSE, BANK_MOUSE_UP, BANK_TICK};
+		for (int i = 0; i < 7; ++i)
+			EM_ASM({ window.codamAudio.bank($0, $1, $2); }, i, banks[i].first, banks[i].takes);
 #endif
-		ready_ = true;
+		if (all.data) UnloadWave(all);
+		ready_ = whole;
 	}
 
-	// Text typing itself: never the same sample twice running, at most ~14 a
-	// second, and further away than the player's own keys.
+	// Text typing itself: at most ~14 keys a second, and further away than the
+	// player's own keys.
 	void type(const Settings &set, float now) {
 		if (now - lastTyped_ < 0.072f) return;
 		lastTyped_ = now;
-		play(next(), set, set.typingVolume, 1.0f + synth_.rnd() * 0.05f, 0.5f);
+		play(BANK_KEY, set, set.typingVolume, 0.35f);
 	}
-	// A key the player pressed.  The page sounds these itself, as they go down
-	// and as they come up, for every key and without waiting for a frame.
-	void key(const Settings &set, int id) {
+	// What the player presses.  The page sounds these itself, for every key and
+	// both ways, so there is nothing to do on the web.
+	void hand(const Settings &set, const SoundBank &bank) {
 #if !defined(PLATFORM_WEB)
-		play(id == SND_KEY ? next() : id, set, set.typingVolume, 1.0f + synth_.rnd() * 0.03f);
+		const bool mouse = bank.first == BANK_MOUSE.first || bank.first == BANK_MOUSE_UP.first;
+		play(bank, set, mouse ? set.uiVolume : set.typingVolume, 1.0f);
 #else
-		(void)set; (void)id;
+		(void)set; (void)bank;
 #endif
 	}
-	void ui(const Settings &set, int id)  { play(id, set, set.uiVolume, 1.0f); }
+	void ui(const Settings &set, const SoundBank &bank) { play(bank, set, set.uiVolume, 1.0f); }
 
 private:
-	int next() {
-		pick_ = (pick_ + 1 + static_cast<int>(synth_.rnd() * 3.0f + 3.0f)) % KEY_VARIANTS;
-		return SND_KEY + pick_;
+	uint32_t roll() { // for the ear only, so it stays out of the game's own Rng
+		noise_ ^= noise_ << 13; noise_ ^= noise_ >> 17; noise_ ^= noise_ << 5;
+		return noise_;
 	}
-	void play(int id, const Settings &set, int volume, float pitch, float level = 1.0f) {
+	void play(const SoundBank &bank, const Settings &set, int volume, float level) {
 		if (!ready_ || set.muted || volume <= 0) return;
-		const float gain = level * volume / 4.0f;
+		int id = bank.first + static_cast<int>(roll() % bank.takes);
+		if (id == last_ && bank.takes > 1) id = bank.first + (id - bank.first + 1) % bank.takes;
+		last_ = id;
+		const float gain  = level * volume / 4.0f;
+		const float pitch = bank.takes > 1 ? 0.98f + 0.04f * (roll() % 100) / 100.0f : 1.0f;
 #if defined(PLATFORM_WEB)
 		EM_ASM({ window.codamAudio.play($0, $1, $2); }, id,
 		       static_cast<double>(pitch), static_cast<double>(gain));
@@ -213,12 +96,12 @@ private:
 #endif
 	}
 
-	bool  ready_     = false;
-	int   pick_      = 0;
-	float lastTyped_ = -1.0f;
-	Synth synth_;
+	bool     ready_     = false;
+	int      last_      = -1;
+	float    lastTyped_ = -1.0f;
+	uint32_t noise_     = 0x2545F491u;
 #if !defined(PLATFORM_WEB)
-	Sound sounds_[SND_COUNT] = {};
+	Sound    sounds_[CLIP_COUNT] = {};
 #endif
 };
 

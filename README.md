@@ -79,6 +79,7 @@ src/core/     the whole game, with no idea a screen exists
   engine.cpp    the rules
 src/ui/
   cellgrid.*    the one drawing primitive: a grid of glyph + brightness
+  sound.h       plays real recordings: keyboard, mouse, lock, switch
   app.cpp       eight screens, all built out of CellGrid and nothing else
 sim/
   main.cpp      strategies and measurements (see TUNING.md)

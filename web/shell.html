@@ -1,5 +1,19 @@
 <!DOCTYPE html>
 <html lang="en">
+<!--
+The sounds are recordings by Josh Comeau (button-sounds):
+
+MIT License
+
+Copyright (c) 2026-present Josh Comeau
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Codam Milestone 1</title>
@@ -155,27 +169,25 @@
       var m = /^(?:Key|Digit|Numpad)(.)$/.exec(code || '');
       return m && els[m[1]] ? m[1] : null;
     }
-    // Every key has a voice of its own, from where it sits: one of a few
-    // samples, a pitch, and a place between the speakers.
+    // Every key has a voice of its own, from where it sits: a slight pitch and a
+    // place between the speakers.  The take is a different one each time.
     var voice = {};
     Object.keys(map.keys).forEach(function (name, i) {
       var k = map.keys[name], wide = k[2] > 70 || name === 'ESC';
-      voice[name] = { n: i * 5 + (i >> 3), wide: wide, pan: ((k[0] + k[2] / 2) / 1672 * 2 - 1) * 0.55 };
+      voice[name] = { pitch: 1 + (i * 5 % 7 - 3) * 0.008, wide: wide || name === 'Space', pan: ((k[0] + k[2] / 2) / 1672 * 2 - 1) * 0.55 };
     });
     function sound(name, isDown) {
-      var a = window.codamAudio, v = voice[name], st = window.codamState;
-      if (!a || a.up === undefined || !st || !st.typing) return;
-      var id = isDown ? (name === 'Space' ? a.space : v.wide ? a.enter : v.n % 8)
-                      : (v.wide || name === 'Space' ? a.upWide : a.up + v.n % 4);
-      a.play(id, 1 + (v.n % 7 - 3) * 0.012 + (Math.random() - 0.5) * 0.03,
-             st.typing / 4 * (0.88 + Math.random() * 0.2), v.pan);
+      var v = voice[name], st = window.codamState;
+      if (!st || !st.typing) return;
+      window.codamAudio.hit((v.wide ? 'wide' : 'key') + (isDown ? '' : 'Up'), st.typing / 4, v.pitch, v.pan);
     }
-    var lastDown = 0;
-    function down(name) {
+    var lastDown = 0, quiet = {};
+    function down(name, silent) { // silent: a mouse pressed it, and makes its own sound
       if (!els[name]) return;
       since[name] = lastDown = Date.now();
       els[name].classList.add('down');
-      sound(name, true);
+      quiet[name] = silent;
+      if (!silent) sound(name, true);
     }
     // Even the shortest tap stays down long enough to be seen.
     function up(name) {
@@ -184,7 +196,7 @@
       setTimeout(function () {
         if (since[name] !== t || !els[name].classList.contains('down')) return;
         els[name].classList.remove('down');
-        sound(name, false);
+        if (!quiet[name]) sound(name, false);
       }, Math.max(0, t + 90 - Date.now()));
     }
     // The drawn keys can be pressed too.
@@ -218,16 +230,16 @@
       held = {};
     });
     return {
-      tap: function (key) { var n = cap(key, key); if (n) { down(n); up(n); } },
+      tap: function (key, silent) { var n = cap(key, key); if (n) { down(n, silent); up(n); } },
       // Letters from a phone's keyboard may come without a key press.
       typed: function (ch) { if (Date.now() - lastDown > 60) this.tap(ch === ' ' ? 'Space' : ch); }
     };
   })();
 
-  // Sounds are synthesised by the game and played here.  Browsers only allow
+  // The game unpacks its recordings to here, and they are played here.  Browsers only allow
   // audio after a gesture, so the context waits for the first one.
   window.codamAudio = (function () {
-    var raw = {}, bufs = {}, ctx = null;
+    var raw = {}, bufs = {}, ctx = null, lastTake = {};
     function unlock() {
       var C = window.AudioContext || window.webkitAudioContext;
       if (!ctx && C) ctx = new C();
@@ -235,13 +247,14 @@
     }
     ['pointerdown', 'touchend', 'keydown'].forEach(function (t) { window.addEventListener(t, unlock, true); });
     return {
-      played: 0,
+      played: 0, banks: {}, heard: {},
       load: function (id, samples, rate) { raw[id] = { samples: samples, rate: rate }; },
       play: function (id, pitch, gain, pan) {
         if (!ctx || ctx.state !== 'running' || !raw[id]) return;
         if (!bufs[id]) {
           bufs[id] = ctx.createBuffer(1, raw[id].samples.length, raw[id].rate);
-          bufs[id].getChannelData(0).set(raw[id].samples);
+          var to = bufs[id].getChannelData(0), from = raw[id].samples;
+          for (var i = 0; i < from.length; i++) to[i] = from[i] / 32768;
         }
         var src = ctx.createBufferSource(), vol = ctx.createGain();
         src.buffer = bufs[id]; src.playbackRate.value = pitch; vol.gain.value = gain;
@@ -253,27 +266,18 @@
         src.start();
         this.played++;
       },
-      // The trackball: one loop, louder and brighter the faster it turns.
-      // `speed` is 0..1; at 0 it dies away.
-      rolling: 0,
-      roll: function (speed) {
-        var st = window.codamState, want = st ? speed * st.volume / 4 : 0;
-        if (!ctx || ctx.state !== 'running' || !raw[this.rollId]) return;
-        if (!this.loop) {
-          if (!want) return;
-          var r = raw[this.rollId], buf = ctx.createBuffer(1, r.samples.length, r.rate);
-          buf.getChannelData(0).set(r.samples);
-          var src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), vol = ctx.createGain();
-          src.buffer = buf; src.loop = true; low.type = 'lowpass'; vol.gain.value = 0;
-          src.connect(low); low.connect(vol); vol.connect(ctx.destination); src.start();
-          this.loop = { src: src, low: low, vol: vol };
-        }
-        this.rolling = want;
-        var t = ctx.currentTime;
-        this.loop.vol.gain.setTargetAtTime(0.75 * Math.sqrt(want), t, want ? 0.02 : 0.05);
-        if (!want) return;
-        this.loop.src.playbackRate.setTargetAtTime(0.75 + 0.6 * speed, t, 0.05);
-        this.loop.low.frequency.setTargetAtTime(700 + 4200 * speed, t, 0.05);
+      bank: function (i, first, takes) {
+        this.banks[['key', 'keyUp', 'wide', 'wideUp', 'mouse', 'mouseUp', 'tick'][i]] = [first, takes];
+      },
+      // One press of a real thing: any of its takes but the last one heard.
+      hit: function (name, gain, pitch, pan) {
+        var b = this.banks[name];
+        if (!b || !gain) return;
+        var take = Math.floor(Math.random() * b[1]);
+        if (take === lastTake[name]) take = (take + 1) % b[1];
+        lastTake[name] = take;
+        this.heard[name] = (this.heard[name] || 0) + 1;
+        this.play(b[0] + take, (pitch || 1) * (0.985 + Math.random() * 0.03), gain * (0.88 + Math.random() * 0.12), pan);
       }
     };
   })();
@@ -284,7 +288,8 @@
     var glass = document.getElementById('glass'), ptr = document.querySelector('.ptr');
     var cv = document.querySelector('.ball'), g = cv.getContext('2d');
     var W = 158, H = 130, CX = 79, CY = 72, R = 72; // of the drawing, as in the style sheet
-    var flecks = [], seed = 7, last = null, goX = 0, goY = 0, busy = false, speed = 0, then = 0;
+    var flecks = [], seed = 7, last = null, goX = 0, goY = 0, busy = false, then = 0;
+    var travel = 0, ticked = 0, pressed = false, clicked = 0;
     function rnd() { seed = seed * 16807 % 2147483647; return seed / 2147483647; }
     for (var i = 0; i < 130; i++) {
       var z = rnd() * 2 - 1, a = rnd() * 6.2832, q = Math.sqrt(1 - z * z);
@@ -328,11 +333,15 @@
       goX -= x; goY -= y;
       turn(x, y);
       draw();
-      var v = Math.min(1, Math.hypot(x, y) / dt / 14);
-      speed += (v - speed) * Math.min(1, dt / 0.03);
-      busy = Math.hypot(goX, goY) > 0.002 || speed > 0.01;
-      window.codamAudio.roll(busy ? speed : 0);
-      if (busy) requestAnimationFrame(step); else speed = 0;
+      // The ball runs over its bearings: one faint tick every so far, and
+      // nothing at all in between or when it stands still.
+      travel += Math.hypot(x, y);
+      if (travel > 0.9) {
+        travel = 0;
+        if (now - ticked > 70) { ticked = now; click('tick', 0.22); }
+      }
+      busy = Math.hypot(goX, goY) > 0.002;
+      if (busy) requestAnimationFrame(step);
     }
     function place(x, y) {
       var b = glass.getBoundingClientRect(), pad = 6, r = parseFloat(getComputedStyle(glass).borderTopLeftRadius) - pad;
@@ -344,6 +353,23 @@
       if (d > r) { x = cx + (x - cx) * r / d; y = cy + (y - cy) * r / d; }
       ptr.style.transform = 'translate(' + (x - 1) + 'px,' + (y - 1) + 'px)';
     }
+    function click(name, level) {
+      var st = window.codamState;
+      if (st) window.codamAudio.hit(name, level * st.volume / 4);
+    }
+    // The button of the mouse, down and up.  A drawn key makes its own sound.
+    window.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || e.button || e.target.closest('.deck i')) return;
+      pressed = true;
+      click('mouse', 1);
+    }, true);
+    ['pointerup', 'pointercancel'].forEach(function (t) {
+      window.addEventListener(t, function () {
+        if (!pressed) return;
+        pressed = false; clicked = Date.now();
+        click('mouseUp', 1);
+      }, true);
+    });
     window.addEventListener('pointermove', function (e) {
       if (e.pointerType !== 'mouse' || !document.body.classList.contains('desk')) return;
       glass.classList.add('mouse');
@@ -358,7 +384,7 @@
     // Coming back in somewhere else is not a movement.
     document.documentElement.addEventListener('mouseleave', function () { last = null; });
     window.addEventListener('resize', function () { requestAnimationFrame(draw); });
-    var api = { turned: 0 };
+    var api = { turned: 0, clicking: function () { return Date.now() - clicked < 60; } };
     draw();
     return api;
   })();
@@ -461,7 +487,7 @@
         b.addEventListener('click', function () {
           if (t[0] === '?') { nameEl.focus(); return; }
           nameEl.blur();
-          codamKeys.tap(t[0]);
+          codamKeys.tap(t[0], codamMouse.clicking());
           Module._codam_click(CODES[t[0]] || t[0].charCodeAt(0));
         });
         return b;

@@ -17,3 +17,8 @@ is. Original art, modelled and rendered by `tools/machine.py`, with the surface
 texture laid on by `tools/machine_finish.py`; to change them, edit those and run
 `make machine` (the headers say what they need). Legends are
 set in Inter (SIL Open Font License) or DejaVu Sans.
+
+`sounds.wav` is every sound in the game: recordings by Josh Comeau of a
+mechanical keyboard, a mouse, a knob, a lock and a switch, from his `button-sounds`
+collection, cut and packed by `tools/sounds.py`. Licence: MIT, see
+`sounds.LICENSE.txt`.

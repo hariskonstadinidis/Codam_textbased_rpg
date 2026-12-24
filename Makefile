@@ -33,7 +33,7 @@ sim: codam-sim
 #   cd raylib/src && emmake make PLATFORM=PLATFORM_WEB
 #   make web RAYLIB_WEB_SRC=/path/to/raylib/src
 #
-# The font is embedded, so build/web/codam.html is fully self-contained: open it
+# The font and the sounds are embedded, so build/web/codam.html is fully self-contained: open it
 # straight from disk or drop it on any static host.
 RAYLIB_WEB_SRC ?= ../raylib/src
 EMFLAGS := -sUSE_GLFW=3 -sASYNCIFY -sALLOW_MEMORY_GROWTH=1 \
@@ -41,12 +41,13 @@ EMFLAGS := -sUSE_GLFW=3 -sASYNCIFY -sALLOW_MEMORY_GROWTH=1 \
 
 web: build/web/codam.html
 
-build/web/codam.js: $(CORE) $(UI) $(HDRS) assets/JetBrainsMono-Medium.ttf assets/JetBrainsMono-Bold.ttf Makefile
+build/web/codam.js: $(CORE) $(UI) $(HDRS) assets/JetBrainsMono-Medium.ttf assets/JetBrainsMono-Bold.ttf assets/sounds.wav Makefile
 	@mkdir -p build/web
 	emcc -std=c++17 -O2 -DPLATFORM_WEB $(filter %.cpp,$^) \
 	  -I$(RAYLIB_WEB_SRC) -L$(RAYLIB_WEB_SRC) -lraylib $(EMFLAGS) \
 	  --embed-file assets/JetBrainsMono-Medium.ttf@font.ttf \
-	  --embed-file assets/JetBrainsMono-Bold.ttf@bold.ttf -o $@
+	  --embed-file assets/JetBrainsMono-Bold.ttf@bold.ttf \
+	  --embed-file assets/sounds.wav@sounds.wav -o $@
 
 build/web/codam.html: build/web/codam.js web/shell.html tools/bundle_web.py $(wildcard assets/machine*)
 	python3 tools/bundle_web.py web/shell.html build/web/codam.js $@

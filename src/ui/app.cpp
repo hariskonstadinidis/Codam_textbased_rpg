@@ -307,6 +307,7 @@ struct Keys {
 	std::string chars;   // printable, lowercased
 	bool enter = false, backspace = false, up = false, down = false;
 	bool left = false, right = false, space = false, escape = false;
+	bool clicked = false; // by a mouse, which makes its own sound
 };
 
 static Keys keysFor(const std::string &name) {
@@ -372,6 +373,7 @@ static std::vector<Keys> gatherKeys(Ui &ui, const std::string &script,
 			const Target &t = ui.targets[i];
 			if (mx >= t.x && mx < t.x + t.w && my >= t.y && my < t.y + t.h) {
 				out.push_back(keysFor(t.key));
+				out.back().clicked = true;
 				break;
 			}
 		}
@@ -600,28 +602,22 @@ struct AppRuntime {
 
 static AppRuntime *gApp = nullptr;
 
-// What just happened, in sound.  Every press clicks like the keyboard it is;
-// the run's turning points get their own.
+// What just happened, in sound: the key or the mouse button itself, and
+// something heavier at the run's turning points.
 static void press(AppRuntime &A, const Keys &k) {
 	Ui &ui = A.ui;
 	const Phase phase = ui.game.phase();
-	const App app = ui.app;
 	const size_t said = ui.game.log().size();
 	handleInput(ui, k, A.quit);
 
+	if (!k.clicked) A.speaker.hand(ui.set, k.enter || k.space || k.chars == " " ? BANK_WIDE : BANK_KEY);
 	if (ui.game.phase() != phase) {
-		if (ui.game.phase() == PHASE_BLACKHOLE) { A.speaker.ui(ui.set, SND_DOOM); return; }
-		if (phase == PHASE_ENCOUNTER) { A.speaker.ui(ui.set, SND_PASS); return; }
-	} else if (ui.app != app) {
-		A.speaker.ui(ui.set, SND_OPEN);
-		return;
+		if (ui.game.phase() == PHASE_BLACKHOLE) A.speaker.ui(ui.set, BANK_DOOM);
+		else if (phase == PHASE_ENCOUNTER)      A.speaker.ui(ui.set, BANK_PASS);
 	} else if (phase == PHASE_ENCOUNTER) {
 		for (size_t i = said; i < ui.game.log().size(); ++i)
-			if (ui.game.log()[i].style == ST_ACCENT) { A.speaker.ui(ui.set, SND_ERROR); return; }
+			if (ui.game.log()[i].style == ST_ACCENT) { A.speaker.ui(ui.set, BANK_ERROR); return; }
 	}
-	if (k.enter)      A.speaker.key(ui.set, SND_ENTER);
-	else if (k.space || k.chars == " ") A.speaker.key(ui.set, SND_SPACE);
-	else              A.speaker.key(ui.set, SND_KEY);
 }
 
 // What the page (and the browser tests) may know about the game.
@@ -735,6 +731,10 @@ static void frameStep() {
 	if (ui.advanceReveal(dt) > 0 || (booting && !ui.still())) A.speaker.type(ui.set, A.clock);
 	if (ui.shake_ > 0.0f) ui.shake_ = std::max(0.0f, ui.shake_ - dt * 26.0f);
 
+#if !defined(PLATFORM_WEB)
+	if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT))  A.speaker.hand(ui.set, BANK_MOUSE);
+	if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) A.speaker.hand(ui.set, BANK_MOUSE_UP);
+#endif
 	if (!A.scripted || (A.frame % 2 == 0)) {
 		const std::vector<Keys> keys = gatherKeys(ui, A.script, A.scriptPos, A.scripted);
 		for (size_t i = 0; i < keys.size(); ++i) press(A, keys[i]);

@@ -381,6 +381,14 @@ add('browser', 'desktop-keycaps', DESKTOP, async b => {
   await key('keyDown', 'Shift', 'ShiftLeft'); await key('keyUp', 'Shift', 'ShiftLeft'); await sleep(400);
   const heard = await played() - n0;
   if (heard !== 22) bad.push(`11 fast keys made ${heard} sounds, not 22`);
+  // A mouse on the screen clicks like a mouse; the key it stands for only moves.
+  const heardNow = () => b.ev('JSON.stringify(codamAudio.heard)');
+  const box = await b.rect(`document.querySelector('.hot[data-key=Enter]')`);
+  const was = JSON.parse(await heardNow());
+  await b.click(box.x + box.w / 2, box.y + box.h / 2); await sleep(300);
+  const now = JSON.parse(await heardNow()), more = n => (now[n] || 0) - (was[n] || 0);
+  if (more('mouse') !== 1 || more('mouseUp') !== 1) bad.push(`a click made ${more('mouse')}+${more('mouseUp')} mouse sounds, not 1+1`);
+  if (more('wide') || more('wideUp') || more('key')) bad.push('a mouse click also sounds like a key');
   // A press on a drawn key types it, and holds it down until it is let go.
   const r = await b.rect(`document.querySelector('.deck i[data-cap=J]')`);
   await b.ev(`codamKeysSent=[],Module._codam_click=(f=>c=>{codamKeysSent.push(c);f(c)})(Module._codam_click),0`);
@@ -401,19 +409,20 @@ add('browser', 'desktop-keycaps', DESKTOP, async b => {
 add('browser', 'desktop-pointer', DESKTOP, async b => {
   await b.load();
   const at = () => b.ev(`(()=>{const p=document.querySelector('.ptr').getBoundingClientRect(),m=codamMouse;
-    return {x:p.left,y:p.top,turned:m.turned,rolling:codamAudio.rolling}})()`);
+    return {x:p.left,y:p.top,turned:m.turned,ticks:codamAudio.heard.tick||0}})()`);
   const move = (x, y) => b.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   const bad = [];
-  let loud = 0;
   await move(500, 200); await sleep(300);
   const from = await at();
-  for (let i = 1; i <= 10; i++) { await move(500 + i * 20, 200 + i * 10); await b.frames(1); loud = Math.max(loud, (await at()).rolling); }
+  for (let i = 1; i <= 10; i++) { await move(500 + i * 20, 200 + i * 10); await b.frames(1); }
   await sleep(600);
   const to = await at();
   if (Math.abs(to.x - 700) > 3 || Math.abs(to.y - 300) > 3) bad.push(`pointer at ${to.x},${to.y}, not 700,300`);
   if (to.turned - from.turned < 1) bad.push(`ball turned ${(to.turned - from.turned).toFixed(2)}`);
-  if (!(loud > 0)) bad.push('rolling is silent');
-  if (to.rolling) bad.push('still rolling after the mouse stopped');
+  const ticks = to.ticks - from.ticks;
+  if (ticks < 1 || ticks > 6) bad.push(`the ball ticked ${ticks} times over 220 pixels`);
+  await sleep(400);
+  if ((await at()).ticks !== to.ticks) bad.push('the ball still ticks after the mouse stopped');
   check('browser', !bad.length, 'pointer and trackball follow the mouse', bad.join('; '));
 });
 
