@@ -14,12 +14,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "../src/core/engine.h"
+#include "duel.h"
 #include "solver.h"
 
 using namespace codam;
@@ -193,6 +196,9 @@ struct StratMemory {
 	int lockedBug  = -1;   // stubborn only
 	int lockedTool = -1;
 	int firstUpgrade = -1; // S_CODEEXPERT_STACK only
+	std::shared_ptr<const DuelSolver> duel; // new combat: the board being played
+	int duelProject = -1;
+	bool duelBonus = false;
 };
 
 // How much of a project's pool sits in each category -- the only thing you
@@ -397,10 +403,167 @@ static int hackChoice(const Game &g, bool readsSymptoms, bool trusts, bool alway
 	return pick;
 }
 
+// ---------------------------------------------------------------------------
+//  The new combat
+// ---------------------------------------------------------------------------
+
+static bool trustsMix(StratId s) { return s == S_LAYTRUST; }
+
+// What this player takes each symptom to mean, before trying anything.
+static Belief beliefFor(const Game &g, bool readsSymptoms, bool trusts) {
+	const EncounterState &e = g.encounter();
+	Belief q;
+	for (int i = 0; i < 2; ++i) {
+		for (int c = 0; c < CAT_COUNT; ++c) q.q[i][c] = c ? 0.0 : 1.0;
+		if (e.bonusOpen && i) continue;
+		const BugDefinition &bd = bugDef(e.bugs[e.bonusOpen ? e.bugCount : i].def);
+		for (int c = 0; c < CAT_COUNT; ++c) q.q[i][c] = 0.0;
+		if (bd.readability == READ_PLAIN || (readsSymptoms && bd.readability == READ_TECHNICAL)) {
+			q.q[i][bd.category] = 1.0;
+		} else if (readsSymptoms) {
+			q.q[i][bd.category] += 0.5;
+			q.q[i][bd.decoy]    += 0.5;
+		} else if (trusts) {
+			poolWeights(e.project, q.q[i]);
+		} else {
+			for (int c = 0; c < CAT_COUNT; ++c) q.q[i][c] = 1.0 / CAT_COUNT;
+		}
+	}
+	return q;
+}
+
+static std::shared_ptr<const DuelSolver> makeDuel(const Game &g, const DuelBoard &b, bool readsSymptoms, bool trusts) {
+	const Belief q = beliefFor(g, readsSymptoms, trusts);
+	const Config &c = g.config();
+	std::string key;
+	auto put = [&key](const void *p, size_t n) { key.append(static_cast<const char *>(p), n); };
+	const uint64_t k = b.key();
+	put(&k, sizeof(k));
+	put(q.q, sizeof(q.q));
+	for (int l = 0; l < CAT_COUNT; ++l) key += g.stats().level[l] >= 2 ? '2' : '1';
+	// Shared by every thread; the rules do not change while the program runs.
+	static std::mutex lock;
+	static std::unordered_map<std::string, std::shared_ptr<const DuelSolver> > seen;
+	{
+		std::lock_guard<std::mutex> hold(lock);
+		const auto hit = seen.find(key);
+		if (hit != seen.end()) return hit->second;
+	}
+	const std::shared_ptr<const DuelSolver> made = std::make_shared<DuelSolver>(b, q, g.stats().level, c);
+	std::lock_guard<std::mutex> hold(lock);
+	return seen[key] = made;
+}
+
+static const DuelSolver &duelFor(const Game &g, StratId s, StratMemory &mem) {
+	const EncounterState &e = g.encounter();
+	std::vector<DuelSolver::Move> any;
+	const DuelBoard b = g.board();
+	if (!mem.duel || mem.duelProject != e.project || mem.duelBonus != e.bonusOpen || !mem.duel->moves(b, any)) {
+		mem.duel = makeDuel(g, b, readsSymptoms(s), trustsMix(s));
+		mem.duelProject = e.project;
+		mem.duelBonus = e.bonusOpen;
+	}
+	return *mem.duel;
+}
+
+static TurnClass measureDuel(const Game &g, StratId s, StratMemory &mem) {
+	std::vector<DuelSolver::Move> v;
+	duelFor(g, s, mem).moves(g.board(), v);
+	double best = 1e18, second = 1e18;
+	TurnClass tc = {0.0, 0, false, false, false};
+	for (const auto &m : v) best = std::min(best, m.value);
+	for (const auto &m : v)
+		if (m.value <= best + 1e-7) ++tc.tiedAtBest;
+		else second = std::min(second, m.value);
+	tc.margin = second > 1e17 ? 0.0 : (second - best) / g.config().commandsPerDay;
+	if (tc.tiedAtBest > 1)           tc.tie = true;
+	else if (tc.margin < kCloseBand) tc.close = true;
+	else                             tc.obvious = true;
+	return tc;
+}
+
+static Action perfectDuel(const Game &g) {
+	Action pick = pass();
+	int best = 1 << 20;
+	Game base = g;
+	base.clearLog();
+	for (const Action &a : g.legalActions()) {
+		if (a.kind == ACT_HACK || a.kind == ACT_GIVE_UP) continue;
+		if (a.kind == ACT_EVALUATE && !g.encounter().bonusOpen) continue;
+		Game h = base;
+		if (!h.apply(a) || h.phase() == PHASE_BLACKHOLE) continue;
+		const int total = h.day() + h.commandsToWin();
+		if (total < best) { best = total; pick = a; }
+	}
+	return pick;
+}
+
+// What to do on an open board.  Values are in commands.
+static Action duelAction(StratId s, const Game &g, StratMemory &mem) {
+	const EncounterState &e = g.encounter();
+	const Config &c = g.config();
+	const int left = g.daysLeft();
+	const int later = static_cast<int>(g.projectsRemaining().size()) - 1;
+	const DuelBoard b = g.board();
+	const bool saves = !g.firstFree() && g.hasBonus() && later > 0;
+	const double worth = saves ? later * c.bonusFreeCommands : 0.0;
+
+	if (isExpert(s) && s != S_LAYHONEST) {
+		bool any = false;
+		for (int i = 0; i < e.bugCount; ++i) any = any || g.canHack(i);
+		if (any) {
+			const double now = duelFor(g, s, mem).expected(b);
+			const double caught = (c.failCommands + 1.0) * g.hackOdds(e.project) / 6.0;
+			const double bonus = std::max(0.0, worth - 2.5);
+			int pick = -1;
+			double bestEv = s == S_LAYHACKER || left <= 0 || (!later && now > left + 1e-9) ? -1e18 : 1e-9;
+			for (int i = 0; i < e.bugCount; ++i) {
+				if (!g.canHack(i)) continue;
+				DuelBoard h = b;
+				h.foe[i].work = 0;
+				const double after = h.done() ? 0.0
+					: makeDuel(g, h, readsSymptoms(s), trustsMix(s))->expected(h);
+				const double ev = now - after - caught - bonus;
+				if (ev > bestEv) { bestEv = ev; pick = i; }
+			}
+			if (pick >= 0) { Action a; a.kind = ACT_HACK; a.bug = pick; return a; }
+		}
+	}
+	const int first = e.bonusOpen ? e.bugCount : 0;
+	if (b.done()) return pass();
+	if (e.bonusOpen) {
+		if (!isExpert(s) || !saves) return pass();
+		if (duelFor(g, s, mem).expected(b) >= worth - 1e-9) return pass();
+	}
+	Action a; a.kind = ACT_COMMAND;
+	if (isExpert(s)) {
+		std::vector<DuelSolver::Move> v;
+		duelFor(g, s, mem).moves(b, v);
+		double best = 1e18;
+		for (const auto &m : v) if (m.value < best - 1e-9) { best = m.value; a.bug = first + m.bug; a.tool = m.tool; }
+		return a;
+	}
+	// Greedy: the most work right now, going by the symptom.
+	const Belief q = beliefFor(g, readsSymptoms(s), false);
+	double best = -1.0;
+	for (int i = 0; i < 2; ++i) {
+		if (b.foe[i].work <= 0) continue;
+		double all = 0.0;
+		for (int t = 0; t < CAT_COUNT; ++t) if (b.foe[i].mask >> t & 1) all += q.q[i][t];
+		for (int t = 0; t < TOOL_COUNT; ++t) {
+			const bool can = b.foe[i].mask >> t & 1;
+			const double p = !can ? 0.0 : all > 0.0 ? q.q[i][t] / all : 0.5;
+			const double v = p * std::min(b.foe[i].work, g.stats().level[t] >= 2 ? c.hitRight + c.skillHit : c.hitRight);
+			if (v > best + 1e-9) { best = v; a.bug = first + i; a.tool = t; }
+		}
+	}
+	return a;
+}
+
 static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem) {
 	std::vector<Action> legal = g.legalActions();
 
-	if (s == S_PERFECT) return perfectAction(g);
+	if (s == S_PERFECT) return g.config().newCombat ? perfectDuel(g) : perfectAction(g);
 
 	if (s == S_RANDOM) {
 		// Including EVALUATE, so random finds the -42 gag now and then.
@@ -466,6 +629,8 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 		return legal[rng.roll(static_cast<int>(legal.size()))];
 	}
 
+	if (g.config().newCombat && s != S_ONENOTE && s != S_STUBBORN) return duelAction(s, g, mem);
+
 	// Encounter.
 	bool clear = true;
 	for (int b = 0; b < g.encounter().bugCount; ++b)
@@ -520,6 +685,8 @@ struct Stats {
 	int floorDays = 999, ceilDays = 0;
 	std::map<int, int> dayHist;
 	long long toolUse[TOOL_COUNT] = {0, 0, 0};
+	long long undealt = 0; // new combat: runs that fell back to bugs that do nothing
+	long long closeCommand = 0; // close by the length of one command, not of a day
 	long long turns = 0, obvious = 0, tie = 0, close = 0;
 	double    marginSum = 0.0;
 	// The failure the brief actually names: "clicking the same button
@@ -568,12 +735,13 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 			for (int b = 0; b < g.encounter().bugCount; ++b)
 				if (!g.encounter().bugs[b].fixed) clear = false;
 			if (!clear) {
-				TurnClass tc = measureTurn(g, readsSymptoms(s), s == S_LAYTRUST);
+				const TurnClass tc = cfg.newCombat ? measureDuel(g, s, mem) : measureTurn(g, readsSymptoms(s), s == S_LAYTRUST);
 				st.turns++;
 				st.marginSum += tc.margin;
 				if (tc.obvious) st.obvious++;
 				if (tc.tie)     st.tie++;
 				if (tc.close)   st.close++;
+				if (tc.close && tc.margin < kCloseBand / (cfg.newCombat ? cfg.commandsPerDay : 1)) st.closeCommand++;
 
 				int escUnfixed = 0;
 				bool allRevealed = true;
@@ -647,6 +815,7 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 	st.hacks += g.record().hacks;
 	st.hacksCaught += g.record().hacksCaught;
 	st.runs++;
+	if (cfg.newCombat && g.redeals() == g.dealTries()) st.undealt++;
 	st.perfectSum += g.perfectDays();
 	if (g.record().cheatSeen) st.cheats++;
 	for (int i = 0; i < g.record().projectsDone; ++i) {
@@ -683,6 +852,8 @@ static void merge(Stats &a, const Stats &b) {
 		a.dayHist[it->first] += it->second;
 	for (int t = 0; t < TOOL_COUNT; ++t) a.toolUse[t] += b.toolUse[t];
 	a.turns += b.turns; a.obvious += b.obvious; a.tie += b.tie; a.close += b.close;
+	a.undealt += b.undealt;
+	a.closeCommand += b.closeCommand;
 	a.marginSum += b.marginSum;
 	a.repeatTurns += b.repeatTurns; a.consecutive += b.consecutive;
 	a.encounters += b.encounters; a.distinctToolSum += b.distinctToolSum;
@@ -727,17 +898,28 @@ static Stats runMany(StratId s, const Config &cfg, int n, uint64_t offset, int j
 
 static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
 	struct Band { StratId s; double lo, hi; bool tools; };
-	static const Band kBands[] = {
+	static const Band kShipped[] = {
 		{S_LAYEXPERT,  60.0,  75.0, true},
 		{S_CODEEXPERT, 90.0,  97.0, true},
 		{S_STUBBORN,    0.0,   1.0, false},
 		{S_ONENOTE,     0.0,   1.0, false},
 	};
+	// The new combat has the bands its plan asked for (TUNING.md, iteration 18).
+	static const Band kCombat[] = {
+		{S_LAYEXPERT,  55.0, 100.0, true},
+		{S_CODEEXPERT, 75.0,  92.0, true},
+		{S_STUBBORN,    0.0,   5.0, false},
+		{S_ONENOTE,     0.0,   5.0, false},
+		{S_PERFECT,   100.0, 100.0, false},
+	};
+	const Band *const kBands = cfg.newCombat ? kCombat : kShipped;
+	const size_t bands = cfg.newCombat ? sizeof(kCombat) / sizeof(kCombat[0]) : sizeof(kShipped) / sizeof(kShipped[0]);
 	bool ok = true;
 	std::printf("gate n=%d seed-offset=%llu\n", n, static_cast<unsigned long long>(offset));
-	for (size_t k = 0; k < sizeof(kBands) / sizeof(kBands[0]); ++k) {
+	for (size_t k = 0; k < bands; ++k) {
 		const Band &b = kBands[k];
-		const Stats st = runMany(b.s, cfg, n, offset, jobs, false);
+		const bool weigh = cfg.newCombat && b.s == S_LAYEXPERT; // and how real its choices are
+		const Stats st = runMany(b.s, cfg, n, offset, jobs, weigh);
 		const double win = st.runs ? 100.0 * st.wins / st.runs : 0.0;
 		bool good = st.runs > 0 && win >= b.lo && win <= b.hi;
 		std::printf("  %-12s win %6.2f%% (band %g-%g)", kStratName[b.s], win, b.lo, b.hi);
@@ -751,6 +933,14 @@ static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
 		}
 		std::printf("  %s\n", good ? "ok" : "OUT OF BAND");
 		ok = ok && good;
+		if (weigh) {
+			const double d = st.turns ? 100.0 * st.close / st.turns : 0.0;
+			const bool real = d > 20.0 && !st.undealt;
+			std::printf("  DECISION %.2f%% (over 20; %.2f%% by the length of one command)  ties %.1f%%  runs without attacks %lld  %s\n",
+			            d, st.turns ? 100.0 * st.closeCommand / st.turns : 0.0,
+			            st.turns ? 100.0 * st.tie / st.turns : 0.0, st.undealt, real ? "ok" : "OUT OF BAND");
+			ok = ok && real;
+		}
 	}
 	// The hack has to be a choice: hacking everything must lose to weighing it,
 	// and so must never hacking.
@@ -821,6 +1011,10 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 		            100.0 * s.tie / s.turns,
 		            100.0 * s.close / s.turns,
 		            s.marginSum / s.turns);
+	if (s.turns && cfg.newCombat)
+		std::printf("               runs with no attacks because no deal could be won: %4.1f%%\n"
+		            "               DECISION by the length of one command: %4.1f%%\n",
+		            100.0 * s.undealt / s.runs, 100.0 * s.closeCommand / s.turns);
 	if (s.turns) {
 		std::printf("               tie rate by unfixed-escalating-bugs-on-board:");
 		for (int k = 0; k < 3; ++k) {
@@ -910,6 +1104,7 @@ int main(int argc, char **argv) {
 	Config cfg;
 	int n = 20000;
 	bool quiet = false;
+	std::string only; // strategies to run, comma separated; empty for all
 	long long dumpSeed = -1;
 	bool gate = false;
 	int jobs = 1;
@@ -924,11 +1119,19 @@ int main(int argc, char **argv) {
 		else if (a == "--eval-fail" && i + 1 < argc) cfg.evalCostOnFail = std::atoi(argv[++i]);
 		else if (a == "--links" && i + 1 < argc)    cfg.linkPercent = std::atoi(argv[++i]);
 		else if (a == "--no-bonus")                 cfg.bonusPart = false;
+		else if (a == "--new-combat")               cfg = newCombatConfig(); // give it first
+		else if (a == "--commands" && i + 1 < argc) cfg.milestoneDeadline = std::atoi(argv[++i]);
+		else if (a == "--health" && i + 1 < argc)   cfg.bugHealth = std::atoi(argv[++i]);
+		else if (a == "--hit" && i + 1 < argc)      cfg.hitRight = std::atoi(argv[++i]);
+		else if (a == "--miss" && i + 1 < argc)     cfg.hitWrong = std::atoi(argv[++i]);
+		else if (a == "--skill-hit" && i + 1 < argc) cfg.skillHit = std::atoi(argv[++i]);
+		else if (a == "--bonus-free" && i + 1 < argc) cfg.bonusFreeCommands = std::atoi(argv[++i]);
 		else if (a == "--no-hacks")                 cfg.hacks = false;
 		else if (a == "--no-hints")                 cfg.valgrindHints = false;
 		else if (a == "--no-lv3")                   cfg.lv3RevealsCategory = false;
 		else if (a == "--telegraphs" && i + 1 < argc) cfg.telegraphs = std::atoi(argv[++i]) != 0;
 		else if (a == "--cap" && i + 1 < argc)      cfg.escalationCap = std::atoi(argv[++i]);
+		else if (a == "--only" && i + 1 < argc)     only = std::string(",") + argv[++i] + ",";
 		else if (a == "--quiet")                    quiet = true;
 		else if (a == "--dump" && i + 1 < argc)     dumpSeed = std::atoll(argv[++i]);
 		else if (a == "--upgrades" && i + 1 < argc) cfg.upgradesOffered = std::atoi(argv[++i]);
@@ -985,11 +1188,12 @@ int main(int argc, char **argv) {
 	            cfg.telegraphs ? "on" : "off", cfg.escalationCap);
 
 	for (int s = 0; s < S_COUNT; ++s) {
+		if (!only.empty() && only.find(std::string(",") + kStratName[s] + ",") == std::string::npos) continue;
 		const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, true);
 		report(kStratName[s], st, cfg);
 		std::printf("\n");
 	}
 
-	reportDecisionWeight(cfg, std::min(n, 4000), offset);
+	if (!cfg.newCombat && only.empty()) reportDecisionWeight(cfg, std::min(n, 4000), offset);
 	return 0;
 }

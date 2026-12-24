@@ -678,6 +678,65 @@ The fairness proof does not count on hacks: every dealt run can be won without.
 
 ---
 
+## Iteration 18 — the new combat, built as a separate version
+
+The user asked for the combat of iteration 17 with the changed numbers, next to
+today's game and not in place of it. `Config::newCombat` turns it on; it is off
+in `Config()`, and with it off the simulator's output is the same line for line
+as before the change (3 000 runs, every strategy).
+
+**The rules.** Two commands make a day. A bug has 4 health. The right command
+does 2 work, a wrong one 0 but rules its kind out. Each command also has a side
+effect, once a day: valgrind takes a shield or a growth off, gdb holds the bug
+for the night, strace names every bug, or, run at a bug already named, does 1
+work on the other. At night every bug that stands and is not held does the one
+thing its line announced: grows by 1 (twice at most), steals a command, shields
+the other bug, or undoes 1 of its work. The clock is 11 commands. Every board,
+the bonus part included, opens on a fresh morning.
+
+What a model of single boards could not say, whole runs did:
+
+| question | measured (lay-expert) | taken |
+| --- | --- | --- |
+| Does the day run on from one project into the next? | a fresh morning gives more close turns: 21% against 14% | fresh morning |
+| What should Lv2 do? | side effect twice a day only: worth nothing (65.7% with, 67.0% without) | 1 more work, and the side effect reaches both bugs |
+| How long? | 12 commands: coder-expert 95.8%, over its band | 11 |
+| What must a deal be? | winnable with the bonus part open to the player | every run |
+
+**A trap on the way.** The first "good" setting, 10 commands, was not. More than
+half of its runs could not be won as dealt, and the fallback after 8 tries had
+quietly given their bugs no attack at all; harder boards then scored *better*.
+The new combat now gets 200 tries, and its gate fails if a single run falls back.
+
+**The gate** (the bands the plan asked for, n = 20 000):
+
+| | band | measured |
+| --- | --- | --- |
+| DECISION, lay-expert | over 20% | 20.8% |
+| lay-expert wins | 55% or more | 70.4% |
+| coder-expert wins | 75–92% | 90.6% |
+| perfect wins | 100% | 100% |
+| stubborn, one-note | 5% or less | 0.04%, 0.04% |
+| hacks: weighed / never / always | weighed best | 70.4 / 67.2 / 12.4 |
+
+Read it with care:
+
+- DECISION counts a turn as close when the best button is ahead by less than
+  0.35 days. A command here is half a day, so the same mark is easier to reach.
+  By the length of one command it is 15.3%, against 10.6% in today's game: better,
+  but not twice as good. Ties go from about 40% to 33%.
+- A player who knows every type still has few close calls (10%, and 0.5% by the
+  length of one command). For them this is a puzzle with one answer.
+- The bonus part is taken in nearly every run by the expert strategies. It is
+  close to a must, not a choice; the plan's M3 is where that would be looked at.
+- None of this says whether it is more fun. That needs people.
+
+`tests/combat.cpp` plays 20 000 dealt runs along the promised best line, checks
+that line's length on opening boards by a second search that only plays the game,
+and runs random moves. It found two faults before release: the best line ignored
+that Lv3 names bugs in advance, and a command stolen after the last one was
+forgiven, so a run called lost could come back.
+
 ## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool

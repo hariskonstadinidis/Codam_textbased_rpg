@@ -1,7 +1,7 @@
 // Browser gate: drives headless Chrome over DevTools.  Node >= 22, no packages.
 //
 //   node tests/web/run.mjs --web build/web --solve build/eval/solve --out build/eval/web
-//                          [--jobs N] [--only substring]
+//                          [--jobs N] [--only substring] [--new-combat]
 //
 // Prints one "CHECK <row> <PASS|FAIL> <name> -- detail" line per check.
 // Env: CHROME (binary), CHROME_FLAGS (extra flags, e.g. --no-sandbox).
@@ -23,6 +23,7 @@ const SOLVE = path.resolve(arg('--solve', 'build/eval/solve'));
 const OUT = path.resolve(arg('--out', 'build/eval/web'));
 const JOBS = Math.max(1, +arg('--jobs', 2));
 const ONLY = arg('--only', '');
+const COMBAT = process.argv.includes('--new-combat'); // the page is the separate version
 const CHROME = process.env.CHROME || 'google-chrome';
 const EXTRA = (process.env.CHROME_FLAGS || '').split(' ').filter(Boolean);
 const COLS = 104, ROWS = 36;
@@ -281,7 +282,7 @@ function lossSteps() {
 }
 
 function winSteps(seed, ...how) {
-  const keys = execFileSync(SOLVE, [String(seed), ...how]).toString().trim().split(' ').slice(2);
+  const keys = execFileSync(SOLVE, [String(seed), ...how, ...(COMBAT ? ['--new-combat'] : [])]).toString().trim().split(' ').slice(2);
   const out = []; let phase = 'select', projects = 0;
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -476,7 +477,8 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
         await press(b, method, step('v', 13, 32));
         if (await day() !== from) bad.push('make -j does not make the first command free');
         await press(b, method, step('v', 13, 32));
-        if (await day() !== from + 1) bad.push('the command after the free one does not cost its day');
+        if (COMBAT) await press(b, method, step('v', 13, 32)); // there a whole day is free, unless it is stolen
+        if (COMBAT ? await day() <= from : await day() !== from + 1) bad.push('the command after the free one does not cost its day');
         free = true;
         break;
       }
@@ -583,6 +585,10 @@ add('persistence', 'reload', DESKTOP, async b => {
   const kept = await recordShown(b, 'alice');
   await b.save('alice-after-reload');
   check('persistence', kept, 'record survives reload', kept ? '' : 'no "Last login" for alice after reload');
+  // The two versions keep apart: one counts days, the other commands.
+  const keys = await b.ev(`Object.keys(localStorage).filter(k => k.startsWith('codam.save.')).join(' ')`);
+  const mine = keys.split(' ').filter(Boolean).every(k => k.startsWith('codam.save.new-combat-') === COMBAT);
+  check('persistence', !!keys && mine, 'each version keeps its own record', mine ? '' : keys);
   const other = await recordShown(b, 'bob');
   check('persistence', kept && !other, 'logins stay separate (bob after alice)',
         !kept ? 'cannot be shown: no record persisted at all' : other ? 'bob is shown a record' : '');

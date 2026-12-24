@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "combat.h"
 #include "content.h"
 #include "rng.h"
 #include "types.h"
@@ -24,6 +25,16 @@ public:
 	int                day()        const { return day_; }
 	int                deadline()   const { return cfg_.milestoneDeadline; }
 	int                daysLeft()   const { return cfg_.milestoneDeadline - day_; }
+	bool               newCombat()  const { return cfg_.newCombat; }
+	// New combat only.  Its clock counts commands, not days: day(), deadline()
+	// and the whole record with them.
+	int                untilNight() const { return cfg_.commandsPerDay - enc_.used; }
+	DuelBoard              board()      const;
+	// Fewest commands to win from here, knowing everything and never hacking.
+	int                commandsToWin() const;
+	// Deals tried before the run was one that can be won; at dealTries() the
+	// attacks were taken out instead, which must be next to never.
+	int                dealTries() const;
 	const Config      &config()     const { return cfg_; }
 	const PlayerStats &stats()      const { return stats_; }
 	const std::string &user()       const { return user_; }
@@ -70,7 +81,11 @@ public:
 	// The fewest days the rest of the run can take, going only by what the
 	// player can see; and whether that is already more than there are.
 	int  minDaysLeft() const;
-	bool lost() const { return !runOver() && day_ + minDaysLeft() > cfg_.milestoneDeadline; }
+	bool lost() const {
+		if (runOver()) return false;
+		return day_ + (cfg_.newCombat ? minCommandsLeft() : minDaysLeft()) > cfg_.milestoneDeadline;
+	}
+	int  minCommandsLeft() const;
 
 	// --- driving ---------------------------------------------------------
 	std::vector<Action> legalActions() const;
@@ -96,6 +111,18 @@ private:
 	void  openEncounter(int project);
 	void  applyLv3Passive();
 	void  doCommand(int tool, int bug);
+	void  doStrike(int tool, int bug);        // the same, in the new combat
+	void  readBoard(const DuelBoard &b);
+	void  tellNight(const Strike &s);
+	void  spendIdle(int commands);
+	void  types(int out[2]) const;
+	void  spend(int commands);
+	DuelBoard openingBoard(int project, const PlayerStats &st, bool free) const;
+	DuelBoard bonusBoard() const;
+	int   line(const PlayerStats &st, unsigned mask, int upgradesLeft, bool free, bool bonus) const;
+	int   afterBoard(const PlayerStats &st, unsigned rest, int upgradesLeft, bool free, bool bonus, int project) const;
+	void  computeLeast();
+
 	void  hintAtOthers(int target);
 	void  warnIfLost();
 	void  dealTraits(int attempt);
@@ -133,6 +160,8 @@ private:
 	std::string      user_          = "student";
 	Phase            phase_         = PHASE_LOGIN;
 	int              day_           = 0;
+	bool             overrun_       = false; // new combat: a thief took a command that was not there
+	int              least_[2]      = {0, 0}, leastBonus_ = 0;
 	PlayerStats      stats_;
 	int              startingSkill_ = 0;
 	int              upgradesGiven_ = 0;

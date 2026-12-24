@@ -480,7 +480,7 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 					}
 					ui.loginBuf = sanitiseUser(ui.loginBuf);
 					ui.rec = SaveRecord(); // nobody inherits another login's record
-					loadSave(ui.loginBuf, ui.rec);
+					loadSave(ui.loginBuf, ui.rec, ui.saveGame());
 					ui.onPassword = true;
 				} else {
 					ui.startRun();      // phase becomes PHASE_BOOT
@@ -782,6 +782,9 @@ int runApp(int argc, char **argv) {
 	Ui &ui = app.ui;
 
 	bool seedGiven = false;
+#if defined(CODAM_NEW_COMBAT)
+	ui.cfg = newCombatConfig(); // the separate version: make web-new
+#endif
 	for (int i = 1; i < argc; ++i) {
 		const std::string a = argv[i];
 		if      (a == "--seed"       && i + 1 < argc) { ui.seed = std::strtoull(argv[++i], nullptr, 10); seedGiven = true; }
@@ -794,6 +797,7 @@ int runApp(int argc, char **argv) {
 		                                                ui.scripted = true;
 		                                                ui.forceStill = true; }
 		else if (a == "--deadline"   && i + 1 < argc) ui.cfg.milestoneDeadline = std::atoi(argv[++i]);
+		else if (a == "--new-combat")                 ui.cfg = newCombatConfig();
 		else if (a == "--reduced-motion")             ui.forceStill = true;
 		else if (a == "--report")                     app.report = true;
 	}
@@ -821,7 +825,7 @@ int runApp(int argc, char **argv) {
 
 	ui.set.load();
 	if (platformReducedMotion()) ui.forceStill = true;
-	loadSave(ui.loginBuf.empty() ? "student" : ui.loginBuf, ui.rec);
+	loadSave(ui.loginBuf.empty() ? "student" : ui.loginBuf, ui.rec, ui.saveGame());
 
 #if defined(PLATFORM_WEB)
 	emscripten_set_main_loop(frameStep, 0, 1);

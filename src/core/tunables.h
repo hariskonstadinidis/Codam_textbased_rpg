@@ -70,6 +70,23 @@ struct Config {
 	int  evalCostOnPass      = 0;   // you walk out; the day was the work, not the eval
 	int  cheatEvalCost       = 0;   // the -42 gag must never be able to blackhole you
 
+	// --- The new combat (TUNING.md, iteration 18) ------------------------
+	// A separate version of the game, off in the shipped one.  The numbers
+	// below mean nothing while it is off; newCombatConfig() turns it on.
+	// Its clock counts commands: wherever the engine says day, read command.
+	bool newCombat           = false;
+	int  commandsPerDay      = 2;
+	int  bugHealth           = 4;    // work to fix a bug
+	int  hitRight            = 2;    // work done by the command that finds it
+	int  hitWrong            = 0;    // and by one that does not
+	int  skillHit            = 1;    // Lv2 adds this to a hit that finds it,
+	                                 // and its side effect reaches further
+	int  growCap             = 2;    // the most a bug can grow
+	int  shieldCap           = 2;
+	int  hackReach           = 2;    // work left that a dirty hack can cover
+	int  failCommands        = 1;    // what a failed evaluation costs
+	int  bonusFreeCommands   = 2;    // make -j: free commands in each later project
+
 	// --- Grades (spec 4) -------------------------------------------------
 	int  gradePass           = 100;
 	int  gradeFullClear      = 125; // earned by doing the bonus part too
@@ -78,5 +95,16 @@ struct Config {
 	// --- Content ---------------------------------------------------------
 	int  projectsInMilestone = 3;
 };
+
+// The separate version: `make web-new`, `codam --new-combat`.
+inline Config newCombatConfig() {
+	Config c;
+	c.newCombat         = true;
+	c.milestoneDeadline = 11;    // commands, two to a day
+	c.linkPercent       = 0;     // tonight's attacks take the place of links,
+	c.telegraphs        = false; // of spreading,
+	c.valgrindHints     = false; // and side effects that of the hint
+	return c;
+}
 
 } // namespace codam

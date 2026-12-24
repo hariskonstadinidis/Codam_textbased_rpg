@@ -597,6 +597,9 @@ static void testSaves() {
 	applyRun(b, loss);
 	CHECK(storeSave("unit_b", b));
 	SaveRecord ra, rb, none;
+	SaveRecord apart;
+	CHECK(!loadSave("unit_a", apart, kNewCombat)); // the separate version has its own
+	CHECK(storeSave("unit_a", b, kNewCombat));
 	CHECK(loadSave("unit_a", ra));
 	CHECK(loadSave("unit_b", rb));
 	CHECK(ra.runs == 3 && ra.clears == 2 && ra.bestScore == 9 && ra.lastLogin == a.lastLogin);

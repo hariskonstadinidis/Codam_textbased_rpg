@@ -8,7 +8,7 @@ CXX      ?= g++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
 RAYLIB   ?= -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
 
-CORE   := src/core/engine.cpp src/core/content.cpp src/core/save.cpp
+CORE   := src/core/engine.cpp src/core/engine_combat.cpp src/core/combat.cpp src/core/content.cpp src/core/save.cpp
 UI     := src/ui/app.cpp src/ui/cellgrid.cpp
 SIMSRC := sim/main.cpp
 # Every header: editing tunables.h must rebuild everything that includes it.
@@ -20,7 +20,7 @@ codam: $(CORE) $(UI) $(HDRS)
 	$(CXX) $(CXXFLAGS) -o $@ $(filter %.cpp,$^) $(RAYLIB)
 
 codam-sim: $(CORE) $(SIMSRC) $(HDRS)
-	$(CXX) $(CXXFLAGS) -o $@ $(filter %.cpp,$^)
+	$(CXX) $(CXXFLAGS) -pthread -o $@ $(filter %.cpp,$^)
 
 sim: codam-sim
 
@@ -40,17 +40,21 @@ EMFLAGS := -sUSE_GLFW=3 -sASYNCIFY -sALLOW_MEMORY_GROWTH=1 \
            -sINITIAL_MEMORY=67108864 -sSINGLE_FILE=1
 
 web: build/web/codam.html
+# The same game with the new combat, as a page of its own.
+web-new: build/web-new/codam.html
+build/web-new/codam.js: WEBDEF := -DCODAM_NEW_COMBAT
 
-build/web/codam.js: $(CORE) $(UI) $(HDRS) assets/JetBrainsMono-Medium.ttf assets/JetBrainsMono-Bold.ttf assets/sounds.wav Makefile
-	@mkdir -p build/web
-	emcc -std=c++17 -O2 -DPLATFORM_WEB $(filter %.cpp,$^) \
+build/web/codam.js build/web-new/codam.js: $(CORE) $(UI) $(HDRS) assets/JetBrainsMono-Medium.ttf assets/JetBrainsMono-Bold.ttf assets/sounds.wav Makefile
+	@mkdir -p $(@D)
+	emcc -std=c++17 -O2 -DPLATFORM_WEB $(WEBDEF) $(filter %.cpp,$^) \
 	  -I$(RAYLIB_WEB_SRC) -L$(RAYLIB_WEB_SRC) -lraylib $(EMFLAGS) \
 	  --embed-file assets/JetBrainsMono-Medium.ttf@font.ttf \
 	  --embed-file assets/JetBrainsMono-Bold.ttf@bold.ttf \
 	  --embed-file assets/sounds.wav@sounds.wav -o $@
 
-build/web/codam.html: build/web/codam.js web/shell.html tools/bundle_web.py $(wildcard assets/machine*)
-	python3 tools/bundle_web.py web/shell.html build/web/codam.js $@
+build/%/codam.html: build/%/codam.js web/shell.html tools/bundle_web.py $(wildcard assets/machine*)
+	python3 tools/bundle_web.py web/shell.html $< $@
+	$(if $(findstring web-new,$@),sed -i 's|<title>.*</title>|<title>Codam Milestone 1: new combat</title>|' $@)
 	@echo "open $@ in a browser"
 
 clean:
@@ -62,4 +66,4 @@ BLENDER_PYTHON ?= python3
 machine:
 	$(BLENDER_PYTHON) tools/machine.py assets/machine.webp
 
-.PHONY: all sim web machine clean
+.PHONY: all sim web web-new machine clean

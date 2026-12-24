@@ -46,7 +46,7 @@ SECONDS=0
 # --- build ---------------------------------------------------------------------
 BASE="-std=c++17 -Wall -Wextra"
 SAN="-O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
-CORE="src/core/engine.cpp src/core/content.cpp src/core/save.cpp"
+CORE="src/core/engine.cpp src/core/engine_combat.cpp src/core/combat.cpp src/core/content.cpp src/core/save.cpp"
 NEWEST_HEADER=$(ls -t src/*/*.h sim/*.h tests/*.h | head -1)
 
 slot() { while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done; }
@@ -70,11 +70,11 @@ link() {
 
 build() {
 	local s
-	for s in $CORE sim/main.cpp sim/play.cpp tests/fairness.cpp; do obj opt "$s" -O2; done
+	for s in $CORE sim/main.cpp sim/play.cpp tests/fairness.cpp tests/combat.cpp; do obj opt "$s" -O2; done
 	if [ "$MODE" = fast ]; then
 		for s in $CORE src/ui/cellgrid.cpp tests/unit.cpp; do obj dbg "$s" -O0; done
 	else
-		for s in $CORE src/ui/cellgrid.cpp tests/unit.cpp tests/fuzz.cpp; do obj san "$s" $SAN; done
+		for s in $CORE src/ui/cellgrid.cpp tests/unit.cpp tests/fuzz.cpp tests/combat.cpp; do obj san "$s" $SAN; done
 		for s in tests/solve.cpp; do obj opt "$s" -O2; done
 	fi
 	NATIVE=0
@@ -88,11 +88,13 @@ build() {
 	link opt codam-sim  "$CORE sim/main.cpp" -pthread
 	link opt codam-play "$CORE sim/play.cpp"
 	link opt fairness   "$CORE tests/fairness.cpp" -pthread
+	link opt combat     "$CORE tests/combat.cpp" -pthread
 	if [ "$MODE" = fast ]; then
 		link dbg unit "$CORE src/ui/cellgrid.cpp tests/unit.cpp"
 	else
 		link san unit "$CORE src/ui/cellgrid.cpp tests/unit.cpp" $SAN
 		link san fuzz "$CORE tests/fuzz.cpp" $SAN
+		link san combat-san "$CORE tests/combat.cpp" $SAN -pthread
 		link opt solve "$CORE tests/solve.cpp"
 	fi
 	if [ $NATIVE = 1 ]; then
@@ -147,11 +149,16 @@ if [ "$MODE" = fast ]; then
 	run unit unit_tests
 	run fairness "$B/fairness" --jobs "$JOBS" "${RULES[@]}"
 	run balance "$B/codam-sim" --gate -n 2000 --jobs "$JOBS" "${RULES[@]}"
+	run combat "$B/combat" --rules --proof 2000 --fuzz 5000 --jobs "$JOBS"
+	run newbalance "$B/codam-sim" --new-combat --gate -n 2000 --jobs "$JOBS"
 	row "$(verdict passed unit)" "unit tests" "$(tail -1 "$LOG/unit")"
 	row "$(verdict passed fairness)" "fairness proof" "$(grep -E '^  product' "$LOG/fairness" | sed 's/^ *//')"
 	row "$(verdict passed balance)" "balance n=2000" "(early warning; the gate uses n=20000)"
 	sed 1d "$LOG/balance"
-	for n in unit fairness; do passed $n || grep -E 'FAIL|BROKEN|unknown|unbeatable' "$LOG/$n" | head -8; done
+	row "$(verdict passed combat)" "new combat, rules" "$(tail -1 "$LOG/combat")"
+	row "$(verdict passed newbalance)" "new combat, n=2000" "(early warning; the gate uses n=20000)"
+	sed 1d "$LOG/newbalance"
+	for n in unit fairness combat; do passed $n || grep -E 'FAIL|BROKEN|unknown|unbeatable' "$LOG/$n" | head -8; done
 	echo "time: build ${BUILD_S}s, total ${SECONDS}s"
 	exit $FAILED
 fi
@@ -165,8 +172,8 @@ if ! command -v emcc >/dev/null && [ -f "$EMSDK_ENV" ]; then
 	source "$EMSDK_ENV" >/dev/null 2>&1
 fi
 if command -v emcc >/dev/null && command -v node >/dev/null; then
-	rm -rf build/web
-	make -B web RAYLIB_WEB_SRC="$RAYLIB_WEB_SRC" >"$LOG/webbuild" 2>&1 && WEB_OK=1
+	rm -rf build/web build/web-new
+	make -B -j2 web web-new RAYLIB_WEB_SRC="$RAYLIB_WEB_SRC" >"$LOG/webbuild" 2>&1 && WEB_OK=1
 else
 	echo "emcc or node not found (set EMSDK_ENV)" >"$LOG/webbuild"
 fi
@@ -174,15 +181,24 @@ WEB_S=$((SECONDS - T_WEB))
 
 SIM_JOBS=$((JOBS > 1 ? JOBS / 2 : 1))
 start() { if [ "$JOBS" -gt 1 ]; then run "$@" & else run "$@"; fi; }
+WEB_JOBS=${WEB_JOBS:-$((JOBS > 1 ? JOBS : 1))}
 if [ $WEB_OK = 1 ]; then
-	start browser node tests/web/run.mjs --web build/web --solve "$B/solve" --out "$B/web" \
-		--jobs "${WEB_JOBS:-$((JOBS > 1 ? JOBS : 1))}"
+	start browser node tests/web/run.mjs --web build/web --solve "$B/solve" --out "$B/web" --jobs "$WEB_JOBS"
 fi
 start fairness "$B/fairness" --jobs "$SIM_JOBS" "${RULES[@]}"
 start unit unit_tests
 start balance "$B/codam-sim" --gate -n 20000 --jobs "$SIM_JOBS" "${RULES[@]}"
 start unseen "$B/codam-sim" --gate -n 20000 --seed-offset $UNSEEN --jobs "$SIM_JOBS" "${RULES[@]}"
 start fuzz fuzz_shards
+wait
+# The separate version with the new combat: its own proof, bands and pages.
+if [ $WEB_OK = 1 ]; then
+	start newbrowser node tests/web/run.mjs --new-combat --web build/web-new --solve "$B/solve" --out "$B/web-new" --jobs "$WEB_JOBS"
+fi
+start combat "$B/combat" --rules --proof 20000 --jobs "$SIM_JOBS"
+start combatsan "$B/combat-san" --rules --proof 200 --fuzz 20000 --jobs "$SIM_JOBS"
+start newbalance "$B/codam-sim" --new-combat --gate -n 20000 --jobs "$SIM_JOBS"
+start newunseen "$B/codam-sim" --new-combat --gate -n 20000 --seed-offset $UNSEEN --jobs "$SIM_JOBS"
 wait
 
 echo
@@ -201,24 +217,43 @@ row "$(verdict engine_ok)" "engine" "$(tail -1 "$LOG/unit"); $FUZZ_DONE/$FUZZ_RU
 passed unit || grep -E 'FAIL|ERROR|runtime error' "$LOG/unit" | head -8 | sed 's/^/        /'
 passed fuzz || grep -E '^fuzz: run [0-9]|ERROR|runtime error|SUMMARY' "$LOG/fuzz" | head -8 | sed 's/^/        /'
 
-for r in browser persistence; do
-	total=$(grep -c "^CHECK $r " "$LOG/browser" 2>/dev/null); total=${total:-0}
-	bad=$(grep -c "^CHECK $r FAIL" "$LOG/browser" 2>/dev/null); bad=${bad:-0}
-	if [ $WEB_OK != 1 ]; then
-		row FAIL "$r" "web build unavailable: $(tail -1 "$LOG/webbuild")"
-	elif [ "$total" = 0 ]; then
-		row FAIL "$r" "browser harness did not report: $(tail -1 "$LOG/browser")"
-	else
-		row "$(verdict test "$bad" = 0)" "$r" "$((total - bad))/$total checks"
-		grep "^CHECK $r " "$LOG/browser" | sed "s/^CHECK $r /        /"
-	fi
+pages() { # pages LOGNAME PREFIX
+	local r total bad
+	for r in browser persistence; do
+		total=$(grep -c "^CHECK $r " "$LOG/$1" 2>/dev/null); total=${total:-0}
+		bad=$(grep -c "^CHECK $r FAIL" "$LOG/$1" 2>/dev/null); bad=${bad:-0}
+		if [ $WEB_OK != 1 ]; then
+			row FAIL "$2$r" "web build unavailable: $(tail -1 "$LOG/webbuild")"
+		elif [ "$total" = 0 ]; then
+			row FAIL "$2$r" "browser harness did not report: $(tail -1 "$LOG/$1")"
+		else
+			row "$(verdict test "$bad" = 0)" "$2$r" "$((total - bad))/$total checks"
+			grep "^CHECK $r " "$LOG/$1" | sed "s/^CHECK $r /        /"
+		fi
+	done
+}
+pages browser ""
+
+echo
+echo "the separate version with the new combat:"
+for n in combat combatsan; do
+	name="rules and proof"; [ $n = combatsan ] && name="with ASan+UBSan"
+	row "$(verdict passed $n)" "$name" "$(tail -1 "$LOG/$n")"
+	passed $n || grep -E 'FAIL|ERROR|runtime error' "$LOG/$n" | sort | uniq -c | head -8 | sed 's/^/        /'
 done
+for n in newbalance newunseen; do
+	name="balance n=20000"; [ $n = newunseen ] && name="unseen seeds"
+	row "$(verdict passed $n)" "$name" "$(head -1 "$LOG/$n")"
+	sed 1d "$LOG/$n" | sed 's/^/      /'
+done
+pages newbrowser "new "
+echo
 
 row MANUAL "blind playtest" "5 fresh agents via build/eval/codam-play (--session FILE new)"
 row MANUAL "stability" "3 all-green rounds in a row with no new P0/P1 (see results.tsv)"
 
 printf '\ntime: build %ss, web build %ss, checks %ss (' "$BUILD_S" "$WEB_S" $((SECONDS - T_WEB - WEB_S))
-for n in fairness unit balance unseen fuzz browser; do
+for n in fairness unit balance unseen fuzz browser combat combatsan newbalance newunseen newbrowser; do
 	[ -f "$LOG/$n.s" ] && printf '%s %ss ' "$n" "$(cat "$LOG/$n.s")"
 done
 printf ')\nlogs: %s   screenshots: %s\n' "$LOG" "$B/web"

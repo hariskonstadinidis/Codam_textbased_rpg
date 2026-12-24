@@ -22,7 +22,10 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
   symptoms that match the project's advertised mix.
 - Iteration 17: the dirty hack (`D`). The overhaul plan's combat was modelled and
   not built as written: it misses its own pass mark. With three numbers changed it
-  passes in the model (TUNING.md); whether to build that is the user's call.
+  passes in the model (TUNING.md).
+- Iteration 18: that combat is built, as a separate version (`make web-new`,
+  `--new-combat` on the game, the sim and codam-play). It passes the plan's M1
+  gate. Today's game is unchanged and stays the default until the user picks one.
 
 ## Next steps
 1. Verifier: update `tests/web/run.mjs` for the new layout using

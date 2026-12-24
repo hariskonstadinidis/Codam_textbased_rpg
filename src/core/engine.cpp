@@ -8,6 +8,7 @@ namespace codam {
 
 static const int kBigNumber = 1000;
 static const int kDealTries = 8;
+int Game::dealTries() const { return cfg_.newCombat ? 200 : kDealTries; }
 
 // ---------------------------------------------------------------------------
 //  Output helpers
@@ -47,6 +48,7 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	rng_    = Rng(seed);
 	user_   = user;
 	day_    = 0;
+	overrun_ = false;
 	stats_  = PlayerStats();
 	upgradesGiven_ = 0;
 	enc_    = EncounterState();
@@ -93,16 +95,30 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	// last resort, bugs that never spread, always fits (tests/fairness.cpp).
 	for (redeals_ = 0; ; ++redeals_) {
 		dealTraits(redeals_);
-		if (bestLine(stats_, (1u << milestone1ProjectCount()) - 1, cfg_.upgradesOffered)
-		    <= cfg_.milestoneDeadline || redeals_ == kDealTries) break;
+		const unsigned all = (1u << milestone1ProjectCount()) - 1;
+		const bool fits = (cfg_.newCombat ? line(stats_, all, cfg_.upgradesOffered, false, hasBonus())
+		                                  : bestLine(stats_, all, cfg_.upgradesOffered)) <= cfg_.milestoneDeadline;
+		if (fits || redeals_ == dealTries()) break;
 	}
 	computePerfectLine();
+	if (cfg_.newCombat) computeLeast();
 	phase_ = PHASE_BOOT;
 }
 
 // Shuffles each project's deck of traits over the bugs drawn for it.
 void Game::dealTraits(int attempt) {
 	for (int p = 0; p < milestone1ProjectCount(); ++p) {
+		if (cfg_.newCombat) {
+			Rng r(mixSeed(seed_, 0xA000 + static_cast<uint64_t>(p) * 0x9E37 +
+			                     static_cast<uint64_t>(attempt) * 0x1F351));
+			for (int i = 0; i < cfg_.bugsPerBoard; ++i) {
+				traits_[p][i] = BugTraits();
+				traits_[p][i].need = cfg_.bugHealth;
+				traits_[p][i].attack = attempt == dealTries() ? ATTACK_NONE
+				                     : static_cast<Attack>(ATTACK_GROW + r.roll(4));
+			}
+			continue;
+		}
 		const ProjectDefinition &pd = projectDef(p);
 		std::vector<BugTraits> deck;
 		for (int i = 0; i < pd.bugPoolSize; ++i)
@@ -113,7 +129,7 @@ void Game::dealTraits(int attempt) {
 			const int k = r.roll(static_cast<int>(deck.size()));
 			traits_[p][i] = deck[k];
 			deck.erase(deck.begin() + k);
-			if (attempt == kDealTries) {
+			if (attempt == dealTries()) {
 				traits_[p][i].need = cfg_.progressToFix;
 				traits_[p][i].rate = 0;
 			}
@@ -124,7 +140,7 @@ void Game::dealTraits(int attempt) {
 		const bool linked = l.roll(100) < cfg_.linkPercent;
 		const int  who = l.roll(cfg_.bugsPerBoard);
 		const Link how = l.roll(2) ? LINK_HIDES : LINK_HELPS;
-		if (linked && cfg_.bugsPerBoard > 1 && attempt != kDealTries) traits_[p][who].link = how;
+		if (linked && cfg_.bugsPerBoard > 1 && attempt != dealTries()) traits_[p][who].link = how;
 	}
 }
 
@@ -136,6 +152,7 @@ void Game::beginMilestone() { if (phase_ == PHASE_MILESTONE_START) phase_ = PHAS
 // ---------------------------------------------------------------------------
 
 int Game::progressFor(int category) const {
+	if (cfg_.newCombat) return cfg_.hitRight + (stats_.level[category] >= 2 ? cfg_.skillHit : 0);
 	return stats_.level[category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
 }
 
@@ -243,6 +260,10 @@ int Game::bestLine(PlayerStats st, unsigned mask, int upgradesLeft, bool firstFr
 void Game::computePerfectLine() {
 	unsigned mask = 0;
 	for (int p = 0; p < milestone1ProjectCount(); ++p) mask |= (1u << p);
+	if (cfg_.newCombat) {
+		record_.perfectDays = line(stats_, mask, cfg_.upgradesOffered, false, hasBonus());
+		return;
+	}
 	record_.perfectDays = bestLine(stats_, mask, cfg_.upgradesOffered, false, hasBonus());
 }
 
@@ -276,7 +297,9 @@ void Game::openEncounter(int project) {
 		                       " gets 1 progress for free.",
 		     k == LINK_HIDES ? ST_ACCENT : ST_BRIGHT);
 	}
-	if (firstFree_) emit("make -j: the first command here costs no day.", ST_BRIGHT);
+	if (firstFree_)
+		emit(cfg_.newCombat ? "make -j: your first day here is free: " + std::to_string(cfg_.bonusFreeCommands) + " commands."
+		                    : std::string("make -j: the first command here costs no day."), ST_BRIGHT);
 	if (cfg_.hacks) {
 		static const char *kOften[] = {"never", "1 time in 6", "1 time in 3", "half the time",
 		                               "2 times in 3", "5 times in 6", "every time"};
@@ -373,9 +396,11 @@ void Game::progressBug(int bug, int gain) {
 void Game::openBonus() {
 	const int at = enc_.bugCount;
 	enc_.bonusOpen = true;
+	enc_.used = 0; // a fresh morning, as every board (new combat)
+	enc_.lastTool = -1;
 	enc_.bugs[at] = BugState();
 	enc_.bugs[at].def = drawn_[enc_.project][at];
-	enc_.bugs[at].traits.need = cfg_.progressToFix;
+	enc_.bugs[at].traits.need = cfg_.newCombat ? cfg_.bugHealth : cfg_.progressToFix;
 	BugState &b = enc_.bugs[at];
 	for (int c = 0; cfg_.lv3RevealsCategory && c < CAT_COUNT; ++c) {
 		if (stats_.level[c] < 3) continue;
@@ -384,7 +409,8 @@ void Game::openBonus() {
 	}
 	emit("Both parts work: hand it in now for 100/100. Or do the bonus part for 125/125.", ST_BRIGHT);
 	if (!firstFree_ && remaining_.size() > 1)
-		emit("   it also earns make -j: the first command in every later project costs no day.", ST_NORMAL);
+		emit(cfg_.newCombat ? "   it also earns make -j: your first day in every later project is free, " + std::to_string(cfg_.bonusFreeCommands) + " commands."
+		                    : std::string("   it also earns make -j: the first command in every later project costs no day."), ST_NORMAL);
 }
 
 // ---------------------------------------------------------------------------
@@ -394,7 +420,9 @@ void Game::openBonus() {
 bool Game::canHack(int bug) const {
 	if (!cfg_.hacks || phase_ != PHASE_ENCOUNTER || enc_.hackUsed) return false;
 	if (bug < 0 || bug >= enc_.bugCount || enc_.bugs[bug].fixed) return false;
-	return needOf(enc_.bugs[bug]) - enc_.bugs[bug].progress == 1 && hiddenBy(bug) < 0;
+	const int left = needOf(enc_.bugs[bug]) - enc_.bugs[bug].progress;
+	if (cfg_.newCombat) return left <= cfg_.hackReach && !enc_.bugs[bug].shield;
+	return left == 1 && hiddenBy(bug) < 0;
 }
 
 bool Game::hackPending() const {
@@ -422,8 +450,12 @@ void Game::tellAboutHacks() {
 	for (int i = 0; i < enc_.bugCount; ++i) {
 		if (!canHack(i)) continue;
 		hackTold_ = true;
-		emit("-> bug " + std::to_string(i + 1) + " has one progress to go: a dirty hack covers it for no day, "
-		     "but no bonus part. If the evaluator reads the code, you lose a day and it is back.", ST_NORMAL);
+		if (cfg_.newCombat)
+			emit("-> bug " + std::to_string(i + 1) + " is nearly done: a dirty hack covers it for free, "
+			     "but no bonus part. If the evaluator reads the code, you lose a command and it is back.", ST_NORMAL);
+		else
+			emit("-> bug " + std::to_string(i + 1) + " has one progress to go: a dirty hack covers it for no day, "
+			     "but no bonus part. If the evaluator reads the code, you lose a day and it is back.", ST_NORMAL);
 		return;
 	}
 }
@@ -434,10 +466,10 @@ void Game::doHack(int bug) {
 	emitRule();
 	emit(user_ + "@codam:~/" + projectDef(enc_.project).id +
 	     "$ git commit -m \"it works, do not touch\"  # bug " + std::to_string(bug + 1), ST_BRIGHT);
-	emit("-> HACKED. no day spent. bug " + std::to_string(bug + 1) +
+	emit(std::string(cfg_.newCombat ? "-> HACKED. no time spent. bug " : "-> HACKED. no day spent. bug ") + std::to_string(bug + 1) +
 	     " stays quiet as long as nobody reads the code.", ST_BRIGHT);
 	enc_.bugs[bug].hacked = true;
-	progressBug(bug, 1);
+	progressBug(bug, needOf(enc_.bugs[bug]) - enc_.bugs[bug].progress);
 	boardChanged();
 	checkDeadline();
 	warnIfLost();
@@ -450,11 +482,13 @@ bool Game::hackCaught() {
 		BugState &b = enc_.bugs[i];
 		if (!b.hacked) continue;
 		b.hacked = b.fixed = false;
-		b.progress = needOf(b) - 1;
+		const int back = cfg_.newCombat ? cfg_.hitRight : 1; // one good command's worth
+		b.progress = needOf(b) - back;
 		record_.hacksCaught++;
 		found = true;
 		emit("Evaluator: and what is this supposed to be?", ST_ACCENT);
-		emit("!! CAUGHT. bug " + std::to_string(i + 1) + " is back: 1 progress to go, " +
+		emit("!! CAUGHT. bug " + std::to_string(i + 1) + " is back: " + std::to_string(back) +
+		     (cfg_.newCombat ? " work to go, " : " progress to go, ") +
 		     categoryTag(bugDef(b.def).category) + ".", ST_ACCENT);
 	}
 	return found;
@@ -534,7 +568,8 @@ bool Game::apply(const Action &a) {
 			if (a.bug < 0 || a.bug >= openBugs() || enc_.bugs[a.bug].fixed) return false;
 			if (projectDef(enc_.project).toolDisabled[a.tool]) return false;
 			if (day_ >= cfg_.milestoneDeadline) return false;
-			doCommand(a.tool, a.bug);
+			if (cfg_.newCombat) doStrike(a.tool, a.bug);
+			else                doCommand(a.tool, a.bug);
 			return true;
 
 		case ACT_EVALUATE:
@@ -697,10 +732,10 @@ int Game::minDaysLeft() const {
 void Game::warnIfLost() {
 	if (lostShown_ || !lost()) return;
 	lostShown_ = true;
-	const int need = minDaysLeft(), left = daysLeft();
+	const int need = cfg_.newCombat ? minCommandsLeft() : minDaysLeft(), left = daysLeft();
 	emitRule();
 	emit("!! this run can no longer be won: at least " + std::to_string(need) +
-	     (need == 1 ? " day" : " days") + " of work, " + std::to_string(left) + " left.", ST_ACCENT);
+	     (cfg_.newCombat ? need == 1 ? " command" : " commands" : need == 1 ? " day" : " days") + " of work, " + std::to_string(left) + " left.", ST_ACCENT);
 	emit("   play on if you like, or end it and see what the bugs were.", ST_NORMAL);
 }
 
@@ -735,13 +770,18 @@ void Game::doEvaluate() {
 	if (!ready || (hackPending() && strict_[enc_.project])) {
 		emit(std::string(user_) + "@codam:~$ book evaluation", ST_BRIGHT);
 		const bool caught = ready && hackCaught(); // open bugs are what they see first
-		const int cost = std::min(cfg_.evalCostOnFail, daysLeft());
-		day_ += cost;
-		enc_.daysSpent += cost;
+		const int cost = std::min(cfg_.newCombat ? cfg_.failCommands : cfg_.evalCostOnFail, daysLeft());
+		if (!cfg_.newCombat) {
+			day_ += cost;
+			enc_.daysSpent += cost;
+		}
 		record_.daysFailed += cost;
 		if (!caught) emit(named(pd.evalFail), ST_ACCENT);
 		if (!cost) { blackhole(); return; } // that was the last try
-		emit(caught ? "-> one day gone, and the bug still needs fixing."
+		if (cfg_.newCombat) {
+			emit("-> that cost a command.", ST_NORMAL);
+			spendIdle(cost);
+		} else emit(caught ? "-> one day gone, and the bug still needs fixing."
 		            : "-> one day gone. the bugs are still there.", ST_NORMAL);
 		checkDeadline();
 		warnIfLost();
@@ -771,6 +811,15 @@ void Game::passProject() {
 	record_.daysPerProject[slot]    = enc_.daysSpent;
 	record_.gradePerProject[slot]   = enc_.grade;
 	record_.projectOrder[slot]      = enc_.project;
+	if (cfg_.newCombat) {
+		int t[2];
+		for (int i = 0; i < 2; ++i) t[i] = bugDef(enc_.bugs[i].def).category;
+		record_.perfectPerProject[slot] = fastest(openingBoard(enc_.project, stats_, enc_.startedFree), t, stats_.level, false, cfg_);
+		if (full) { // the bonus alone: exact enough for a table
+			const int b[2] = {bugDef(enc_.bugs[enc_.bugCount].def).category, 0};
+			record_.perfectPerProject[slot] += fastest(bonusBoard(), b, stats_.level, false, cfg_);
+		}
+	} else
 	record_.perfectPerProject[slot] = idealDaysFor(enc_.project, stats_) -
 	                                  (enc_.startedFree ? cfg_.commandCost : 0) +
 	                                  (full ? bonusDaysFor(enc_.project, stats_) : 0);
@@ -794,7 +843,12 @@ void Game::doUpgrade(int skill) {
 	emitRule();
 	emit(std::string(categoryTag(skill)) + " " + categoryGlyph(skill) + " " +
 	     categoryName(skill) + " -> Lv" + std::to_string(lv), ST_BRIGHT);
-	if (lv == 2)
+	static const char *const kFurther[CAT_COUNT] = { // new combat, Lv2
+		", and it cleans both bugs.", ", and it holds both bugs.", ", and it reaches the other bug for 2."};
+	if (lv == 2 && cfg_.newCombat)
+		emit(std::string("   ") + toolCommand(skill) + " does " + std::to_string(cfg_.hitRight + cfg_.skillHit) +
+		     " work now" + kFurther[skill], ST_NORMAL);
+	else if (lv == 2)
 		emit(std::string("   ") + toolCommand(skill) + " now finds the whole bug in one day.",
 		     ST_NORMAL);
 	else if (lv == 3)
@@ -822,7 +876,7 @@ void Game::checkDeadline() {
 	if (record_.cleared || phase_ == PHASE_BLACKHOLE) return;
 	if (remaining_.empty()) return;
 	if (day_ < cfg_.milestoneDeadline) return;
-	if (canStillFinish()) return;
+	if (!overrun_ && canStillFinish()) return;
 	blackhole();
 }
 
@@ -840,8 +894,8 @@ void Game::finishRun() {
 	record_.days = day_;
 	emitRule();
 	emit("Milestone 1 cleared.", ST_BRIGHT);
-	emit("You are still a student. " + std::to_string(cfg_.milestoneDeadline - day_) +
-	     " day(s) to spare.", ST_NORMAL);
+	emit("You are still a student. " + std::to_string(cfg_.milestoneDeadline - record_.days) +
+	     (cfg_.newCombat ? " command(s) to spare." : " day(s) to spare."), ST_NORMAL);
 	phase_ = PHASE_RUN_SUMMARY;
 }
 

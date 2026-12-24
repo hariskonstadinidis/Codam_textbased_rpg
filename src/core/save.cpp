@@ -49,24 +49,24 @@ std::string sanitiseUser(const std::string &raw) {
 	return out;
 }
 
-static std::string pathFor(const std::string &user) {
-	return std::string(kSaveDir) + "/" + sanitiseUser(user) + ".sav";
+static std::string pathFor(const std::string &user, const std::string &game) {
+	return std::string(kSaveDir) + "/" + game + sanitiseUser(user) + ".sav";
 }
 
 #if defined(PLATFORM_WEB)
-static std::string storageKey(const std::string &user) {
-	return "codam.save." + sanitiseUser(user);
+static std::string storageKey(const std::string &user, const std::string &game) {
+	return "codam.save." + game + sanitiseUser(user);
 }
 #endif
 
 // The whole record as "key=value" lines; empty if there is none.
-static std::string readRecord(const std::string &user) {
+static std::string readRecord(const std::string &user, const std::string &game) {
 #if defined(PLATFORM_WEB)
 	char stored[1024];
-	if (codamStorageGet(storageKey(user).c_str(), stored, sizeof(stored))) return stored;
+	if (codamStorageGet(storageKey(user, game).c_str(), stored, sizeof(stored))) return stored;
 #endif
 	std::string text;
-	FILE *f = std::fopen(pathFor(user).c_str(), "r");
+	FILE *f = std::fopen(pathFor(user, game).c_str(), "r");
 	if (!f) return text;
 	char buf[512];
 	size_t n;
@@ -75,9 +75,9 @@ static std::string readRecord(const std::string &user) {
 	return text;
 }
 
-bool loadSave(const std::string &user, SaveRecord &out) {
+bool loadSave(const std::string &user, SaveRecord &out, const std::string &game) {
 	out = SaveRecord();
-	const std::string text = readRecord(user);
+	const std::string text = readRecord(user, game);
 	if (text.empty()) return false;
 	for (size_t at = 0; at < text.size();) {
 		size_t end = text.find('\n', at);
@@ -100,7 +100,7 @@ bool loadSave(const std::string &user, SaveRecord &out) {
 	return true;
 }
 
-bool storeSave(const std::string &user, const SaveRecord &rec) {
+bool storeSave(const std::string &user, const SaveRecord &rec, const std::string &game) {
 	char text[512];
 	std::snprintf(text, sizeof(text),
 	              "runs=%d\nclears=%d\nblackholed=%d\nbest_score=%d\n"
@@ -108,10 +108,10 @@ bool storeSave(const std::string &user, const SaveRecord &rec) {
 	              rec.runs, rec.clears, rec.blackholed, rec.bestScore,
 	              rec.bestGrade, rec.cheatSeen ? 1 : 0, rec.lastLogin.c_str());
 #if defined(PLATFORM_WEB)
-	codamStorageSet(storageKey(user).c_str(), text);
+	codamStorageSet(storageKey(user, game).c_str(), text);
 #endif
 	::mkdir(kSaveDir, 0755);
-	FILE *f = std::fopen(pathFor(user).c_str(), "w");
+	FILE *f = std::fopen(pathFor(user, game).c_str(), "w");
 	if (!f) return false;
 	std::fputs(text, f);
 	std::fclose(f);

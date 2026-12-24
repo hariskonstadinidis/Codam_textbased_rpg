@@ -25,6 +25,7 @@ make sim      # the headless simulation harness
 ./codam-sim -n 20000
 
 make web RAYLIB_WEB_SRC=/path/to/raylib/src   # browser build, needs emscripten
+make web-new RAYLIB_WEB_SRC=...               # the separate version, build/web-new/codam.html
 ./eval.sh full                                # every release check; see the script header
 ```
 
@@ -80,6 +81,24 @@ modelled player who reads only the everyday symptoms, and plays the rest
 optimally, clears the milestone 72% of the time. It has not been tested on
 people.
 
+## The separate version: new combat
+
+`make web-new`, or `./codam --new-combat`, is the same game with other rules for
+the bugs, to play next to this one. It keeps its own record.
+
+- Two commands make a day, and you have 11 commands in all.
+- The right command does 2 work of the 4 a bug needs. A wrong one does none and
+  rules its kind out.
+- Every bug says what it will do tonight: grow, steal a command, shield the other
+  bug or undo work on it. If it still stands when night falls, it does it.
+- Each command does something else too, once a day. `valgrind` takes a shield or
+  a growth off, `gdb` holds its bug for the night, `strace` names every bug, or
+  reaches the other bug if its own is already named.
+- At Lv2 a command does 3 work and its extra reaches further.
+
+Why it is built this way, and what it measures: iteration 18 in
+[TUNING.md](TUNING.md).
+
 ## What is where
 
 ```
@@ -88,6 +107,7 @@ src/core/     the whole game, with no idea a screen exists
   types.h       flat structs: bugs, projects, skills, encounter state
   content.cpp   the bugs, the projects, the voices, the fake tool output
   engine.cpp    the rules
+  combat.*      the rules of the new combat; engine_combat.cpp puts them on screen
 src/ui/
   cellgrid.*    the one drawing primitive: a grid of glyph + brightness
   sound.h       plays real recordings: keyboard, mouse, lock, switch
@@ -95,6 +115,7 @@ src/ui/
 sim/
   main.cpp      strategies and measurements (see TUNING.md)
   solver.h      exact expectiminimax over the encounter
+  duel.h        the same for the new combat, over its own rules
 ```
 
 The raylib layer and the simulation harness drive the **same** `Game` class, so

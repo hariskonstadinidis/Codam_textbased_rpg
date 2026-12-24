@@ -199,9 +199,12 @@ struct Ui {
 		return -1;
 	}
 
+	// The new combat keeps its own record: its scores are commands, not days.
+	const char *saveGame() const { return cfg.newCombat ? kNewCombat : ""; }
+
 	void finishRunIntoSave() {
 		outcome = applyRun(rec, game.record());
-		storeSave(loginBuf, rec);
+		storeSave(loginBuf, rec, saveGame());
 	}
 };
 
@@ -219,6 +222,12 @@ inline std::string bugsPhrase(const Config &cfg) {
 	static const char *kWord[] = {"no bugs", "one bug", "two bugs", "three bugs", "four bugs"};
 	return kWord[std::max(0, std::min(cfg.bugsPerBoard, 4))];
 }
+
+// What the clock counts: days, or commands in the new combat.
+inline std::string timeWord(const Game &g, int n) {
+	return std::string(g.newCombat() ? "command" : "day") + (n == 1 ? "" : "s");
+}
+inline std::string timeOf(const Game &g, int n) { return fmt("%d ", n) + timeWord(g, n); }
 
 // Body text never runs wider than 80 columns, however wide the window is.
 inline int textWidth(int w) { return std::min(w, 80); }

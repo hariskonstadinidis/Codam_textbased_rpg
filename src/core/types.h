@@ -84,10 +84,14 @@ struct BugDefinition {
 // player who learned them won 99.5% of runs.  TUNING.md, iteration 13.)
 enum Link { LINK_NONE, LINK_HIDES, LINK_HELPS };
 
+// What an unfixed bug does every night (new combat only).
+enum Attack { ATTACK_NONE, ATTACK_GROW, ATTACK_STEAL, ATTACK_SHIELD, ATTACK_UNDO };
+
 struct BugTraits {
 	int  need = 2; // progress to fix it, before it spreads
 	int  rate = 0; // how much worse per turn spent elsewhere; 0 = never spreads
 	Link link = LINK_NONE; // what it does to the other bugs of its project
+	Attack attack = ATTACK_NONE;
 };
 
 inline BugTraits writtenTraits(const Config &cfg, const BugDefinition &bd) {
@@ -127,6 +131,8 @@ struct BugState {
 	bool hacked    = false;  // fixed, but only as far as nobody reads the code
 	bool revealed  = false;  // player knows the category for certain
 	bool ruledOut[CAT_COUNT] = {false, false, false};
+	int  shield    = 0;      // new combat: soaks up work
+	bool pinned    = false;  // new combat: does nothing tonight
 };
 
 struct EncounterState {
@@ -136,6 +142,9 @@ struct EncounterState {
 	bool     hackUsed      = false; // one per project; it gives up the bonus
 	bool     startedFree   = false; // make -j paid for the first command
 	int      bugCount      = 0;
+	int      lastTool      = -1;  // new combat: used today, its side effect is gone
+	int      used          = 0;   // new combat: commands gone from today
+	int      night         = 0;   // new combat: nights spent here
 	int      commandsRun   = 0;   // zero when EVALUATE is pressed => the -42 gag
 	int      wrongCommands = 0;   // zero at pass => 125/125
 	int      daysSpent     = 0;
@@ -170,6 +179,7 @@ struct RunRecord {
 	int         daysFixing  = 0;     // the command found its bug
 	int         daysRuling  = 0;     // the command only ruled something out
 	int         daysFailed  = 0;     // evaluations booked too early
+	int         stolen      = 0;     // new combat: commands taken by attacks
 	int         spreadWork  = 0;     // extra work from bugs left to spread
 	int         bonusParts  = 0;
 	int         hacks       = 0;

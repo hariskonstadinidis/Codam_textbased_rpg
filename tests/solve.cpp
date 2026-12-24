@@ -1,5 +1,5 @@
 // Prints the keys that win a given seed, for driving a real front end:
-//   solve SEED [--bonus]   ->  "<skill> <days> k k k ..."
+//   solve SEED [--bonus | --new-combat]   ->  "<skill> <days> k k k ..."
 // With --bonus it also does the first project's bonus part.
 // Keys are the ones the game reads after "pick your first project".
 
@@ -12,7 +12,44 @@
 
 using namespace codam;
 
+// The new combat: one best line, found by asking the game what is left.
+static int newCombat(uint64_t seed) {
+	Game g;
+	g.startRun("jdoe", seed, newCombatConfig());
+	g.dismissBoot();
+	g.beginMilestone();
+	std::string keys;
+	while (!g.runOver()) {
+		const int want = g.day() + g.commandsToWin();
+		bool found = false;
+		for (const Action &a : g.legalActions()) {
+			if (a.kind == ACT_HACK || a.kind == ACT_GIVE_UP) continue;
+			Game h = g;
+			if (!h.apply(a) || h.phase() == PHASE_BLACKHOLE || h.day() + h.commandsToWin() != want) continue;
+			if (a.kind == ACT_EVALUATE && h.record().daysFailed > g.record().daysFailed) continue;
+			if (a.kind == ACT_COMMAND) keys += " " + std::to_string(a.bug + 1) + " " + std::string(1, "vgs"[a.tool]);
+			if (a.kind == ACT_EVALUATE) keys += " e";
+			int slot = 0;
+			for (int c = 0; a.kind == ACT_UPGRADE && c < a.skill; ++c) slot += g.stats().level[c] < g.config().maxLevel;
+			for (int p : g.projectsRemaining()) if (a.kind == ACT_SELECT_PROJECT && p < a.project) ++slot;
+			if (a.kind == ACT_UPGRADE || a.kind == ACT_SELECT_PROJECT) keys += " " + std::to_string(slot + 1);
+			g = h;
+			found = true;
+			break;
+		}
+		if (!found) break;
+	}
+	if (!g.record().cleared) {
+		std::fprintf(stderr, "seed %llu cannot be won\n", static_cast<unsigned long long>(seed));
+		return 1;
+	}
+	std::printf("%d %d%s\n", g.startingSkill(), g.record().days, keys.c_str());
+	return 0;
+}
+
 int main(int argc, char **argv) {
+	for (int i = 1; i < argc; ++i)
+		if (std::string(argv[i]) == "--new-combat") return newCombat(std::strtoull(argv[1], nullptr, 10));
 	const uint64_t seed = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 1;
 	const Config cfg;
 	Game g;

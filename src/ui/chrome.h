@@ -229,13 +229,13 @@ inline void drawStatus(Ui &ui) {
 	ui.text(12.4f, y, fmt("XP %d/600", xp), CS_NORMAL, TEXT_LARGE);
 	const bool lost = g.lost();
 	const std::string mid = lost ? "!! CANNOT BE WON  [X] END IT"
-	                      : g.firstFree() ? "Milestone 1 + make -j" : "Milestone 1";
+	                      : std::string(g.newCombat() ? "Milestone 1, new combat" : "Milestone 1") + (g.firstFree() ? " + make -j" : "");
 	const float wide = CellGrid::visualWidth(mid) * TEXT_LARGE, from = (ui.grid.cols() - wide) / 2;
 	ui.text(from, y, mid, lost ? CS_ACCENT : CS_NORMAL, TEXT_LARGE);
 	if (lost) ui.hit(static_cast<int>(from) - 1, 22, static_cast<int>(wide) + 3, 2, "x");
 	const int left = g.daysLeft();
 	const std::string days = std::string(left <= 2 ? "!! " : "") +
-		fmt(left == 1 ? "%d DAY LEFT" : "%d DAYS LEFT", left);
+		upper(timeOf(g, left)) + " LEFT";
 	const float x = end - CellGrid::visualWidth(days) * TEXT_LARGE;
 	ui.pic(kArtHourglass, x - 2.4f, y + 0.5f, CS_BRIGHT);
 	ui.text(x, y, days, CS_ACCENT, TEXT_LARGE);
