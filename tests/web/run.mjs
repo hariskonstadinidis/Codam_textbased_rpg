@@ -447,7 +447,7 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     await b.save('ended');
     if (await b.phase() !== 'blackhole' || (await b.hook()).day !== day) bad.push('ending it does not show what happened');
     await press(b, method, step('r', 46, 23)); await sleep(500);
-    if (await b.phase() === 'blackhole') bad.push('no new run after it');
+    if (await b.phase() !== 'select' || (await b.hook()).day !== 0) bad.push('running it again does not go straight to the projects');
     check('browser', !bad.length, `${view.name} lost run can be ended`, bad.join('; '));
   });
 

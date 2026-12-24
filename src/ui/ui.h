@@ -71,7 +71,6 @@ struct Ui {
 	float  bootTime_  = 0.0f;
 	bool   scripted   = false;
 	bool   forceStill = false; // --reduced-motion, --script, or the OS asks
-	int    lastGrade  = 0;
 
 	uint64_t   seed = 1;
 	RunOutcome outcome; // what the finished run changed in the record
@@ -148,11 +147,20 @@ struct Ui {
 		revealCol_ = 0;
 		targetBug = 0;
 		menuIndex = 0;
-		lastGrade = 0;
 		app = APP_DESK; // with the new mail waiting
 		icon = 1;
 		menu = 0;
 		outcome = RunOutcome();
+	}
+
+	// Straight back to the first choice: this player has seen the boot and mail.
+	void runAgain() {
+		seed++;
+		startRun();
+		bootTime_ = 99.0f;
+		game.dismissBoot();
+		game.beginMilestone();
+		app = APP_NONE;
 	}
 
 	void doAction(const Action &a) {
@@ -186,6 +194,11 @@ inline std::string fmt(const char *f, int a, int b = 0, int c = 0) {
 	char buf[160];
 	std::snprintf(buf, sizeof(buf), f, a, b, c);
 	return buf;
+}
+
+inline std::string bugsPhrase(const Config &cfg) {
+	static const char *kWord[] = {"no bugs", "one bug", "two bugs", "three bugs", "four bugs"};
+	return kWord[std::max(0, std::min(cfg.bugsPerBoard, 4))];
 }
 
 // Body text never runs wider than 80 columns, however wide the window is.

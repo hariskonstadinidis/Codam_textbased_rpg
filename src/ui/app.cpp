@@ -569,7 +569,7 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 		case PHASE_BLACKHOLE:
 			for (size_t i = 0; i < k.chars.size(); ++i) {
 				const char c = static_cast<char>(::tolower(k.chars[i]));
-				if (c == 'r') { ui.seed++; ui.startRun(); ui.bootTime_ = 99.0f; return; }
+				if (c == 'r') { ui.runAgain(); return; }
 				if (c == 'q' && CAN_QUIT) { quit = true; return; }
 			}
 			if (k.escape && CAN_QUIT) quit = true;

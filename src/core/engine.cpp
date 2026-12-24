@@ -444,7 +444,7 @@ void Game::doCommand(int tool, int bugIndex) {
 	escalateOthers(bugIndex);
 
 	if (boardClear())
-		emit("Both problems are fixed. Book the evaluation.", ST_BRIGHT);
+		emit("Everything is fixed. Book the evaluation.", ST_BRIGHT);
 
 	checkDeadline();
 	warnIfLost();

@@ -237,7 +237,7 @@ inline void drawMailDesk(Ui &ui, bool briefing) {
 	ui.line(r.x, y + 2.35f, r.x + r.w, y + 2.35f, CS_GHOST, true);
 	y += 2.65f;
 	ui.text(x, y, "Three projects. One deadline. You pick the order.", CS_NORMAL);
-	ui.text(x, y + 1.05f, "Each one hides two bugs. Every command costs a day.", CS_NORMAL);
+	ui.text(x, y + 1.05f, "Each one hides " + bugsPhrase(g.config()) + ". Every command costs a day.", CS_NORMAL);
 
 	y += 2.5f;
 	ui.frame(x - 0.2f, y, end, y + 2.75f, CS_NORMAL);
@@ -289,7 +289,7 @@ inline void drawMail(Ui &ui, bool briefing) {
 	gr.hline(r.x, y, r.w, GL_HH, CS_NORMAL);
 	y += 1 + gap;
 	y = para(gr, r, y, "Three projects. One deadline. You pick the order.", CS_NORMAL);
-	y = para(gr, r, y + gap, "Every project hides two bugs and shows you the symptoms. "
+	y = para(gr, r, y + gap, "Every project hides " + bugsPhrase(ui.game.config()) + " and shows you the symptoms. "
 	                         "Read them, then run the command that finds that kind of bug.",
 	         CS_NORMAL);
 	y = para(gr, r, y, "Every command costs one day. So does a failed evaluation.", CS_NORMAL);
@@ -318,14 +318,18 @@ inline void drawIntra(Ui &ui) {
 	CellGrid &gr = ui.grid;
 	const bool wide = !ui.narrow();
 	const Rect r = window(ui, windowRect(ui), wide ? "Projects" : "projects");
+	// A second run skips the mail, so the first choice repeats what it said.
+	const bool fresh = ui.game.record().projectsDone == 0;
+	const std::string sharp = std::string("Your ") + toolCommand(ui.game.startingSkill()) + " starts at Lv2.";
 	int y;
 	if (wide) {
 		y = pageHead(ui, r, "PICK A PROJECT");
-		ui.text(r.x, y + 0.4f, "Its bugs stay hidden. You see what it is usually made of.", CS_NORMAL);
+		ui.text(r.x, y + 0.4f, fresh ? sharp + " Here is what each is usually made of."
+		        : "Its bugs stay hidden. You see what it is usually made of.", CS_NORMAL);
 		y += 2;
 	} else {
 		y = drawDeadline(ui, r, r.y);
-		y = para(gr, r, y + 1, "Which one do you take on next?", CS_BRIGHT);
+		y = para(gr, r, y + 1, fresh ? sharp : "Which one do you take on next?", CS_BRIGHT);
 		y = para(gr, r, y, "You cannot see their bugs yet -- only what each project "
 		                   "tends to be made of.", CS_DIM) + 1;
 	}
@@ -445,11 +449,10 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 		int cx = gr.text(r.x + 2, row, "could be ", CS_DIM);
 		for (int c = 0; c < CAT_COUNT; ++c) {
 			const bool out = b.ruledOut[c];
-			const int from = cx;
-			cx = gr.text(cx, row, categoryTag(c), out ? CS_GHOST : CS_NORMAL);
-			// Struck through, so it reads as ruled out without colour.
-			if (out) gr.hline(from, row, cx - from, GL_H, CS_GHOST);
-			cx += 1;
+			// Crossed off but still readable, and not by colour alone.
+			std::string tag = categoryTag(c);
+			if (out) tag = "x" + tag.substr(1, 3) + " ";
+			cx = gr.text(cx, row, tag, out ? CS_GHOST : CS_NORMAL) + 1;
 		}
 	} else if (!b.fixed) {
 		gr.text(r.x + 2, row, std::string("confirmed ") + categoryName(bd.category), CS_DIM);
@@ -803,7 +806,7 @@ inline void drawReadme(Ui &ui) {
 	int y = para(gr, r, r.y, "You fight your projects with debugging commands, and your "
 	             "deadline is your health bar.", CS_BRIGHT);
 	const int gap = 1;
-	y = para(gr, r, y + 1, "Every project hides two bugs and shows you the symptoms. Pick a "
+	y = para(gr, r, y + 1, "Every project hides " + bugsPhrase(ui.game.config()) + " and shows you the symptoms. Pick a "
 	         "bug, run the command that finds that kind of bug, then book the evaluation. "
 	         "You do not need to know what valgrind is: a command that finds nothing tells "
 	         "you what it ruled out. valgrind also says if the other bug is Memory.", CS_NORMAL);
