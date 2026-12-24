@@ -42,6 +42,10 @@ You never type a command — commands are buttons, the terminal is for output.
 | `M` | reduce motion (shake, scanlines, typing) |
 | `R` `Q` | run it again / quit |
 
+Projects is a folder: the milestones are folders in it (only `milestone_1` is in
+this version) and its projects are programs. An open project has the whole
+monitor; `Esc` puts it away and `T` brings it back.
+
 The game runs full screen. On the web it starts when you power it on; `View` >
 `Full screen` turns it off and on (`F11` does too in the native build). An iPhone
 or an embedded preview may not allow it, and then the game stays in the page.

@@ -315,83 +315,138 @@ inline void drawMail(Ui &ui, bool briefing) {
 
 // --- intra -------------------------------------------------------------------
 
-inline void drawIntra(Ui &ui) {
+// The folder of a milestone: the other milestones are folders in it, its
+// projects are programs.  `pick` is whether one can be opened now.
+
+static const int kMilestones = 6; // only the first one is in this version
+
+// Keys 4 to 8 try the folders that are still shut.
+inline bool tryFolder(Ui &ui, char c) {
+	const int milestone = c - '2';
+	if (milestone < 2 || milestone > kMilestones) return false;
+	ui.lockedFolder = milestone;
+	return true;
+}
+
+inline void drawFolders(Ui &ui, const Rect &r, float y) {
+	static const char *kKey[] = {"", "", "4", "5", "6", "7", "8"};
+	const float each = static_cast<float>(r.w) / kMilestones;
+	const float size = ui.narrow() ? TEXT_BODY : TEXT_SMALL;
+	for (int m = 1; m <= kMilestones; ++m) {
+		const float cx = r.x + each * (m - 0.5f);
+		const std::string name = fmt(ui.narrow() ? "m%d" : "milestone_%d", m);
+		const float w = CellGrid::visualWidth(name) * size;
+		const bool open = m == 1, tried = m == ui.lockedFolder;
+		ui.pic(open ? kArtFolder : kArtLocked, cx, y + 1.0f, CS_BRIGHT);
+		if (open) ui.area(cx - w / 2 - 0.35f, y + 2.05f, w + 0.7f, 0.9f, CS_INVERT);
+		ui.text(cx - w / 2, y + 2.0f, name, open ? CS_INVERT : tried ? CS_ACCENT : CS_DIM, size);
+		if (!open) ui.hit(static_cast<int>(cx - each / 2), static_cast<int>(y), static_cast<int>(each), 3, kKey[m]);
+	}
+}
+
+// What a project tends to be made of: all there is to know before opening it.
+inline int drawMix(Ui &ui, const Rect &in, int row, const Mix &m) {
 	CellGrid &gr = ui.grid;
+	int x = in.x;
+	for (int c = 0; c < CAT_COUNT; ++c) {
+		const CellStyle st = m.count[c] * 2 >= m.size ? CS_BRIGHT : CS_DIM;
+		if (ui.narrow()) {
+			x = gr.text(x, row, categoryTag(c), st);
+			x = gr.text(x, row, fmt(" %d ", m.count[c]), st) + 1;
+		} else { // one segment for each bug it can hold
+			x = gr.text(in.x, row, categoryTag(c), st) + 1;
+			gr.fill(x, row, m.count[c], 1, GL_BLOCK, st);
+			gr.text(x + m.count[c] + 1, row++, fmt("%d", m.count[c]), st);
+		}
+	}
+	return ui.narrow() ? row + 1 : row;
+}
+
+inline void drawFolder(Ui &ui, bool pick) {
+	CellGrid &gr = ui.grid;
+	const Game &g = ui.game;
 	const bool wide = !ui.narrow();
-	const Rect r = window(ui, windowRect(ui), wide ? "Projects" : "projects");
+	const Rect r = window(ui, windowRect(ui), wide ? "Projects  ~/milestone_1" : "~/milestone_1",
+	                      wide ? "6 folders, 3 programs" : "");
+	const RunRecord &rr = g.record();
+	const std::vector<int> &rem = g.projectsRemaining();
+	const int total = milestone1ProjectCount();
+
 	// A second run skips the mail, so the first choice repeats what it said.
-	const bool free = ui.game.firstFree();
-	const bool fresh = ui.game.record().projectsDone == 0 || free;
-	const std::string sharp = free ? "make -j: first command free." : std::string("Your ") + toolCommand(ui.game.startingSkill()) + " starts at Lv2.";
+	std::string say = "Its bugs stay hidden. You see what it is usually made of.";
+	CellStyle style = CS_NORMAL;
+	if (ui.lockedFolder) {
+		say = fmt("milestone_%d is locked. ", ui.lockedFolder) + (wide ? "Only milestone_1 is in this version." : "Not in this version.");
+		style = CS_ACCENT;
+	} else if (!pick) {
+		say = g.phase() == PHASE_MILESTONE_START ? "Read your mail first: it starts the milestone." : "Nothing to open right now.";
+		if (g.phase() == PHASE_ENCOUNTER) say = std::string(projectDef(g.encounter().project).name) + " is running. Click it to go back.";
+	} else if (g.firstFree()) {
+		say = "make -j: first command free.";
+	} else if (rr.projectsDone == 0) {
+		say = std::string("Your ") + toolCommand(g.startingSkill()) + " starts at Lv2.";
+		if (wide) say += " Open the project you want to do first.";
+	} else if (!wide) {
+		say = "Open the next project.";
+	}
+
 	int y;
 	if (wide) {
-		y = pageHead(ui, r, "PICK A PROJECT");
-		ui.text(r.x, y + 0.4f, fresh ? sharp + " Here is what each is usually made of."
-		        : "Its bugs stay hidden. You see what it is usually made of.", CS_NORMAL);
-		y += 2;
+		y = pageHead(ui, r, pick ? "PICK A PROJECT" : "MILESTONE 1");
+		drawFolders(ui, r, y + 0.35f);
+		ui.line(r.x, y + 3.6f, r.x + r.w, y + 3.6f, CS_GHOST, true);
+		ui.text(r.x, y + 3.85f, say, style);
+		y += 5;
 	} else {
 		y = drawDeadline(ui, r, r.y);
-		y = para(gr, r, y + 1, fresh ? sharp : "Which one do you take on next?", CS_BRIGHT);
-		y = para(gr, r, y, "You cannot see their bugs yet -- only what each project "
-		                   "tends to be made of.", CS_DIM) + 1;
+		drawFolders(ui, r, y);
+		y = para(gr, r, y + 3, say, style == CS_NORMAL ? CS_BRIGHT : style);
+		for (int i = 0; i < rr.projectsDone; ++i)
+			y = para(gr, r, y, std::string("./") + projectDef(rr.projectOrder[i]).id +
+			         fmt("  PASSED %d", rr.gradePerProject[i]), CS_DIM);
 	}
 
 	static const char *kNum[] = {"1", "2", "3"};
-	const std::vector<int> &rem = ui.game.projectsRemaining();
-	const int n = static_cast<int>(rem.size());
-	const int room = (r.y + r.h - y) / std::max(1, n);
-	const int h = std::max(4, std::min(wide ? 4 : 8, room));
-	for (int i = 0; i < n; ++i, y += h) {
-		const ProjectDefinition &pd = projectDef(rem[i]);
-		const bool sel = ui.menuIndex == i;
-		const Rect box{r.x, y, r.w, h};
-		ui.hit(box, kNum[i % 3]);
+	const int each = r.w / total;
+	const int h = wide ? r.y + r.h - y : std::max(4, std::min(8, (r.y + r.h - y) / std::max(1, static_cast<int>(rem.size()))));
+	for (int p = 0; p < total; ++p) {
+		const ProjectDefinition &pd = projectDef(p);
+		int slot = -1, grade = 0;
+		for (size_t i = 0; i < rem.size(); ++i) if (rem[i] == p) slot = static_cast<int>(i);
+		for (int i = 0; i < rr.projectsDone; ++i) if (rr.projectOrder[i] == p) grade = rr.gradePerProject[i];
+		if (slot < 0 && !wide) continue;
+		const bool sel = pick && slot >= 0 && ui.menuIndex == slot;
+		const bool running = g.phase() == PHASE_ENCOUNTER && g.encounter().project == p;
+		const Rect box = wide ? Rect{r.x + p * each, y, p == total - 1 ? r.w - p * each : each, h}
+		                      : Rect{r.x, y, r.w, h};
+		ui.cards[p] = box;
+		if (pick && slot >= 0) ui.hit(box, kNum[slot % 3]);
+		if (running) ui.hit(box, "p"); // back to it
 		gr.box(box.x, box.y, box.w, box.h, sel ? CS_BRIGHT : CS_GHOST,
-		       (wide && sel ? "\xE2\x96\xB6 " : "") + fmt("[%d] ", i + 1) + pd.name,
-		       sel ? CS_BRIGHT : CS_NORMAL, wide ? "[ PENDING ]" : "", CS_DIM);
+		       (pick && slot >= 0 ? fmt("[%d] ", slot + 1) : std::string()) + (wide ? "" : "./") + pd.id,
+		       sel ? CS_BRIGHT : slot >= 0 ? CS_NORMAL : CS_DIM, running ? "OPEN" : "", CS_BRIGHT);
 		const Rect in{box.x + 2, box.y + 1, box.w - 4, box.h - 2};
 		int row = in.y;
-		const Mix m = mixOf(pd);
-
-		if (in.h >= 4) row = para(gr, Rect{in.x, in.y, in.w, ui.narrow() ? in.h - 3 : 1},
-		                          row, pd.tagline, sel ? CS_NORMAL : CS_DIM);
-
-		// Pool weighting, shown honestly: this is the only information the
-		// player has before committing.
-		if (ui.narrow()) {
-			int x = in.x;
-			for (int c = 0; c < CAT_COUNT; ++c) {
-				const bool heavy = m.count[c] * 2 >= m.size;
-				x = gr.text(x, row, categoryTag(c), heavy ? CS_BRIGHT : CS_DIM);
-				x = gr.text(x, row, fmt(" %d ", m.count[c]), heavy ? CS_BRIGHT : CS_DIM);
-				++x;
+		if (wide) {
+			ui.pic(kArtProgram, box.x + box.w / 2.0f, box.y + 2.3f, CS_BRIGHT);
+			row += 3;
+			if (slot < 0) {
+				gr.text(in.x, row, "PASSED", CS_BRIGHT);
+				gr.text(in.x, row + 1, fmt("%d/125", grade), CS_NORMAL);
+				continue;
 			}
-			++row;
 		} else {
-			int x = in.x; // one segment for each bug it can hold
-			for (int c = 0; c < CAT_COUNT; ++c) {
-				const bool heavy = m.count[c] * 2 >= m.size;
-				x = gr.text(x, row, categoryTag(c), heavy ? CS_BRIGHT : CS_DIM) + 1;
-				gr.fill(x, row, m.count[c], 1, GL_BLOCK, heavy ? CS_BRIGHT : CS_DIM);
-				x += m.count[c] + 3;
-			}
-			++row;
+			if (in.h >= 4) row = para(gr, Rect{in.x, in.y, in.w, in.h - 3}, row, pd.tagline, sel ? CS_NORMAL : CS_DIM);
+			y += h;
 		}
-		if (row < in.y + in.h) {
-			// Say the quiet part: which of your skills this project rewards.
-			const bool strong = ui.game.stats().level[m.best] >= 2;
-			if (m.even)
-				para(gr, in, row, "an even mix of all three", CS_DIM);
-			else if (ui.narrow())
-				para(gr, in, row, std::string(strong ? "strong for you: " : "weak spot: ") +
-				     categoryName(m.best), strong ? CS_NORMAL : CS_ACCENT);
-			else if (strong)
-				para(gr, in, row, std::string("your ") + toolCommand(m.best) +
-				     " is strong against this one", CS_NORMAL);
-			else
-				para(gr, in, row, std::string("you are weak against ") +
-				     categoryName(m.best) + " right now", CS_ACCENT);
-		}
+		const Mix m = mixOf(pd);
+		row = drawMix(ui, in, row, m);
+		if (row >= in.y + in.h) continue;
+		// Say the quiet part: which of your skills this project rewards.
+		const bool strong = g.stats().level[m.best] >= 2;
+		if (m.even) para(gr, in, row, wide ? "an even mix" : "an even mix of all three", CS_DIM);
+		else        para(gr, in, row, std::string(strong ? "strong for you: " : "weak spot: ") +
+			                 categoryName(m.best), strong ? CS_NORMAL : CS_ACCENT);
 	}
 }
 
@@ -582,8 +637,10 @@ inline void drawTerminal(Ui &ui) {
 	const ProjectDefinition &pd = projectDef(ui.game.encounter().project);
 	const bool bonus = ui.game.encounter().bonusOpen;
 	const std::string aim = bonus ? "both fixed" : fmt("aiming at BUG %d", ui.targetBug + 1);
-	Rect r = window(ui, windowRect(ui), std::string(ui.narrow() ? "terminal  ~/" : "Terminal  ~/") + pd.id,
-	                ui.narrow() ? "" : aim, CS_BRIGHT);
+	const bool full = fullScreen(ui);
+	Rect r = full ? wholeScreen(ui, std::string("~/milestone_1/") + pd.id, aim)
+	              : window(ui, windowRect(ui), std::string(ui.narrow() ? "terminal  ~/" : "Terminal  ~/") + pd.id,
+	                       ui.narrow() ? "" : aim, CS_BRIGHT);
 	// The bonus part takes the place of the two bugs that are done.
 	const int from = bonus ? ui.game.encounter().bugCount : 0;
 	const int n = bonus ? 1 : ui.game.encounter().bugCount;
@@ -718,31 +775,13 @@ inline void drawSkillsInfo(Ui &ui) {
 	button(ui, Rect{r.x, y, std::min(r.w, 36), 3}, "[esc] close", "Esc");
 }
 
-// intra and terminal, opened when the run is somewhere else.
-inline void drawIdle(Ui &ui, App app) {
+// The terminal, opened when no project is.
+inline void drawIdle(Ui &ui) {
 	CellGrid &gr = ui.grid;
-	const Rect r = window(ui, windowRect(ui), app == APP_INTRA ? (ui.narrow() ? "projects" : "Projects")
-	                                        : (ui.narrow() ? "terminal" : "Terminal"),
-	                      "esc closes");
+	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "terminal" : "Terminal", "esc closes");
 	int y = drawDeadline(ui, r, r.y) + 1;
-	if (app == APP_INTRA) {
-		if (ui.game.phase() == PHASE_MILESTONE_START)
-			y = para(gr, r, y, "Read your mail first: it starts the milestone.", CS_ACCENT) + 1;
-		const RunRecord &rr = ui.game.record();
-		if (rr.projectsDone) y = para(gr, r, y, "Passed:", CS_BRIGHT);
-		for (int i = 0; i < rr.projectsDone; ++i)
-			y = para(gr, r, y, std::string("  ") + projectDef(rr.projectOrder[i]).name +
-			         fmt("  %d/125", rr.gradePerProject[i]), CS_NORMAL);
-		y = para(gr, r, y, "Still to do:", CS_BRIGHT);
-		for (size_t i = 0; i < ui.game.projectsRemaining().size(); ++i) {
-			const ProjectDefinition &pd = projectDef(ui.game.projectsRemaining()[i]);
-			y = para(gr, r, y, std::string("  ") + pd.name, CS_NORMAL);
-			y = para(gr, r, y, mostly(pd), CS_DIM, 4);
-		}
-	} else {
-		y = para(gr, r, y, "$ _", CS_BRIGHT);
-		y = para(gr, r, y, "No project open. Pick one in projects.", CS_DIM);
-	}
+	y = para(gr, r, y, "$ _", CS_BRIGHT);
+	y = para(gr, r, y, "No project open. Pick one in projects.", CS_DIM);
 	button(ui, Rect{r.x, y + 1, std::min(r.w, 36), 3}, "[esc] close", "Esc");
 }
 
@@ -947,6 +986,18 @@ inline void drawBlackhole(Ui &ui) {
 
 // ============================================================================
 
+// A program opens by growing out of its icon: outlines only, nothing waits.
+inline void drawZoom(Ui &ui) {
+	const Rect &a = ui.zoomFrom;
+	for (int i = 0; i < 4 && ui.zoom_ > 0.0f && a.w; ++i) {
+		const float t = 1.0f - ui.zoom_ - 0.12f * i;
+		if (t < 0.0f) break;
+		const float x0 = a.x * (1 - t) + 0.4f * t, y0 = a.y * (1 - t);
+		const float x1 = (a.x + a.w) * (1 - t) + (ui.grid.cols() - 0.4f) * t, y1 = (a.y + a.h) * (1 - t) + 21.6f * t;
+		ui.frame(x0, y0, x1, y1, i ? CS_DIM : CS_BRIGHT);
+	}
+}
+
 inline void compose(Ui &ui) {
 	ui.grid.clear();
 	ui.targets.clear();
@@ -966,13 +1017,13 @@ inline void compose(Ui &ui) {
 		case APP_SETTINGS:   drawSettings(ui);       break;
 		case APP_RECORDS:    drawRecords(ui);        break;
 		case APP_SKILLS:     drawSkillsInfo(ui);     break;
-		case APP_INTRA:
-		case APP_TERMINAL:   drawIdle(ui, ui.app);   break;
+		case APP_INTRA:      drawFolder(ui, false);  break;
+		case APP_TERMINAL:   drawIdle(ui);           break;
 		case APP_DESK:       break;
 		case APP_NONE:
 			switch (p) {
 				case PHASE_MILESTONE_START: drawMail(ui, true); break;
-				case PHASE_PROJECT_SELECT:  drawIntra(ui);      break;
+				case PHASE_PROJECT_SELECT:  drawFolder(ui, true); break;
 				case PHASE_ENCOUNTER:       drawTerminal(ui);   break;
 				case PHASE_UPGRADE:         drawUpgrade(ui);    break;
 				case PHASE_RUN_SUMMARY:     drawReport(ui);     break;
@@ -984,6 +1035,8 @@ inline void compose(Ui &ui) {
 		ui.targets.clear();
 		ui.hit(0, 0, ui.grid.cols(), ui.grid.rows(), "Esc");
 	}
+	selectFront(ui);
+	if (fullScreen(ui)) { drawStatus(ui); drawZoom(ui); return; }
 	drawIcons(ui);
 	drawStatus(ui);
 	drawMenuBar(ui);

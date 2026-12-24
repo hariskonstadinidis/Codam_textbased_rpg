@@ -440,6 +440,7 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 		else openApp(ui, a);
 		return true;
 	}
+	if (ui.app == APP_INTRA && tryFolder(ui, c)) return true;
 	if (ui.app == APP_SETTINGS && c >= '1' && c <= '6') {
 		Settings &s = ui.set;
 		switch (c) {
@@ -501,10 +502,11 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 			break;
 		case PHASE_PROJECT_SELECT: {
 			const int n = static_cast<int>(ui.game.projectsRemaining().size());
-			if (k.up)   ui.menuIndex = (ui.menuIndex + n - 1) % n;
-			if (k.down) ui.menuIndex = (ui.menuIndex + 1) % n;
+			if (k.up || k.left)    ui.menuIndex = (ui.menuIndex + n - 1) % n;
+			if (k.down || k.right) ui.menuIndex = (ui.menuIndex + 1) % n;
 			for (size_t i = 0; i < k.chars.size(); ++i) {
 				const int d = k.chars[i] - '1';
+				if (tryFolder(ui, k.chars[i])) return;
 				if (d >= 0 && d < n) {
 					Action a; a.kind = ACT_SELECT_PROJECT;
 					a.project = ui.game.projectsRemaining()[d];
@@ -733,6 +735,7 @@ static void frameStep() {
 	const bool booting = ui.game.phase() == PHASE_BOOT && ui.bootTime_ < 1.0f;
 	if (ui.game.phase() == PHASE_BOOT) ui.bootTime_ += dt;
 	if (ui.advanceReveal(dt) > 0 || (booting && !ui.still())) A.speaker.type(ui.set, A.clock);
+	if (ui.zoom_ > 0.0f) ui.zoom_ = std::max(0.0f, ui.zoom_ - dt * 4.5f);
 	if (ui.shake_ > 0.0f) ui.shake_ = std::max(0.0f, ui.shake_ - dt * 26.0f);
 
 #if !defined(PLATFORM_WEB)

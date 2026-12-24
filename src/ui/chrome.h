@@ -57,6 +57,12 @@ inline Rect windowRect(const Ui &ui) {
 	return Rect{18, 2, ui.grid.cols() - 19, 19};
 }
 
+// The project being debugged has the whole screen; anything else opened on top
+// of it brings the desktop back.
+inline bool fullScreen(const Ui &ui) {
+	return !ui.narrow() && ui.game.phase() == PHASE_ENCOUNTER && ui.app == APP_NONE && !ui.menu;
+}
+
 // A window with its name in a filled title bar.  Returns the area inside it.
 inline Rect window(Ui &ui, const Rect &r, const std::string &title,
                    const std::string &tag = "", CellStyle tagStyle = CS_BAR) {
@@ -80,6 +86,22 @@ inline Rect window(Ui &ui, const Rect &r, const std::string &title,
 	ui.text(x0 + (closes ? 4.6f : 1.4f), y0 + 0.02f, title, CS_INVERT);
 	ui.text(x1 - 1.2f - tw, y0 + 0.02f, tag, CS_INVERT);
 	return Rect{r.x + 2, r.y + 1, r.w - 4, r.h - 2};
+}
+
+// The running project: its own bar where the menus were, and no frame, because
+// the glass is the frame.  Returns the area under the bar.
+inline Rect wholeScreen(Ui &ui, const std::string &title, const std::string &tag) {
+	const int cols = ui.grid.cols();
+	const float y = 0.38f;
+	const std::string help = "[H] help";
+	const float hx = cols - 3.4f - CellGrid::visualWidth(help) * TEXT_LARGE;
+	ui.over.push_back(Draw{D_MENUBAR, 0, 0.15f, static_cast<float>(cols), 1.5f, CS_INVERT, "", nullptr});
+	ui.text(3.4f, y, "[x] " + title, CS_INVERT, TEXT_LARGE);
+	ui.text(hx - 4 - CellGrid::visualWidth(tag) * TEXT_LARGE, y, tag, CS_INVERT, TEXT_LARGE);
+	ui.text(hx, y, help, CS_INVERT, TEXT_LARGE);
+	ui.hit(0, 0, 9, 2, "Esc");
+	ui.hit(static_cast<int>(hx) - 1, 0, cols - static_cast<int>(hx) + 1, 2, "h");
+	return Rect{2, 2, cols - 4, 19};
 }
 
 // --- menus -------------------------------------------------------------------
@@ -111,6 +133,7 @@ inline std::vector<MenuItem> menuItems(const Ui &ui, int menu) {
 }
 
 inline void openApp(Ui &ui, App a) {
+	ui.lockedFolder = 0;
 	ui.app = a == phaseApp(ui.game.phase()) ? APP_NONE : a;
 }
 
@@ -170,9 +193,13 @@ inline void drawOpenMenu(Ui &ui) {
 
 // --- icons and status line -----------------------------------------------------
 
-inline void drawIcons(Ui &ui) {
+// The open program is the selected icon, also once it is put away.
+inline void selectFront(Ui &ui) {
 	const App front = frontApp(ui);
 	for (int i = 0; i < APP_TOTAL; ++i) if (kApps[i].app == front) ui.icon = i;
+}
+
+inline void drawIcons(Ui &ui) {
 	for (int i = 0; i < APP_TOTAL; ++i) {
 		const AppInfo &a = kApps[i];
 		const float cx = i % 2 ? 13.6f : 5.4f, cy = 5.45f + (i / 2) * 4.1f;

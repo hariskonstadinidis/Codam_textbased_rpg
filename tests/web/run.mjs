@@ -514,6 +514,40 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     check('browser', !bad.length, `${view.name} a bug can be hacked once, for no day`, bad.join('; '));
   });
 
+for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
+  add('browser', `${view.name}-folder`, view, async b => {
+    await b.load(method);
+    await login(b, method, 'jdoe');
+    const bad = [], find = async n => (await b.hook()).targets.find(t => t.name === n);
+    const go = async n => {
+      const t = await find(n);
+      if (!t) { bad.push(`nothing to click for ${n}`); return; }
+      const at = [t.x + t.w / 2, t.y + t.h / 2];
+      await (method === 'touch' ? b.tap(...at) : b.click(...at));
+      await sleep(200);
+    };
+    await b.save('folder');
+    await go('5');                           // milestone_3 is shut
+    await b.save('locked');
+    if (await b.phase() !== 'select') bad.push('a locked milestone opens something');
+    await go('2');
+    if (await b.phase() !== 'encounter') bad.push('a project does not open');
+    if (!view.mobile) {                      // the project has the whole screen
+      if (await find('p') || await find('y')) bad.push('the desktop still shows around an open project');
+      await go('Esc');
+      if (!await find('p')) bad.push('closing it does not show the desktop');
+      if (await find('v')) bad.push('commands can be run from the desktop');
+      await go('p');
+      await b.save('running');
+      await b.key('p');
+      if (await find('p') || !await find('v')) bad.push('the open project does not come back');
+      await sleep(400);
+    }
+    await b.save('open');
+    if ((await b.hook()).day !== 0) bad.push('looking around cost a day');
+    check('browser', !bad.length, `${view.name} milestone folder opens a project`, bad.join('; '));
+  });
+
 add('browser', 'desktop-desk', DESKTOP, async b => {
   await b.load();
   const names = async () => (await b.hook()).targets.map(t => t.name);

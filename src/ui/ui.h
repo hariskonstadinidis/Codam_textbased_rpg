@@ -61,6 +61,7 @@ struct Ui {
 	int  icon      = 1; // the selected one on the desktop
 	int  menu      = 0; // the open menu, counted from 1
 	int  menuPos   = 0;
+	int  lockedFolder = 0; // the milestone just refused, 0 for none
 
 	// presentation
 	size_t logShown_  = 0;
@@ -69,6 +70,9 @@ struct Ui {
 	float  shake_     = 0.0f;
 	float  blink_     = 0.0f;
 	float  bootTime_  = 0.0f;
+	float  zoom_      = 0.0f; // 1 to 0 while a program opens from its icon
+	Rect   zoomFrom   = {0, 0, 0, 0};
+	Rect   cards[8]   = {};   // where each project was drawn
 	bool   scripted   = false;
 	bool   forceStill = false; // --reduced-motion, --script, or the OS asks
 
@@ -172,8 +176,12 @@ struct Ui {
 		if (!game.apply(a)) return;
 		if (game.day() != before) bump(a.kind == ACT_COMMAND ? 3.0f : 5.0f);
 		if (game.phase() == PHASE_BLACKHOLE) bump(14.0f);
-		if (a.kind == ACT_SELECT_PROJECT) // a new board: aim at a bug that can be worked on
+		lockedFolder = 0;
+		if (a.kind == ACT_SELECT_PROJECT) { // a new board: aim at a bug that can be worked on
+			zoom_ = still() ? 0.0f : 1.0f;
+			zoomFrom = cards[a.project];
 			targetBug = game.hiddenBy(0) > 0 ? game.hiddenBy(0) : 0;
+		}
 		// Keep the target on something that still needs work.
 		if (game.phase() == PHASE_ENCOUNTER && game.encounter().bugs[targetBug].fixed) {
 			for (int b = 0; b < game.openBugs(); ++b)
