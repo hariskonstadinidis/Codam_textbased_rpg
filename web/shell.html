@@ -131,8 +131,8 @@ SOFTWARE.
   }
   codamRoom();
 
-  // The keyboard follows the player: a real key holds its picture down, and a
-  // click on the screen taps the key it stands for.
+  // The keyboard follows the player's own: a real key holds its picture down.  A
+  // click on the screen leaves it alone.
   var codamKeys = (function () {
     var map = __KEYMAP__, els = {}, since = {}, held = {};
     var deck = document.querySelector('.deck'), box = map.box;
@@ -181,13 +181,12 @@ SOFTWARE.
       if (!st || !st.typing) return;
       window.codamAudio.hit((v.wide ? 'wide' : 'key') + (isDown ? '' : 'Up'), st.typing / 4, v.pitch, v.pan);
     }
-    var lastDown = 0, quiet = {};
-    function down(name, silent) { // silent: a mouse pressed it, and makes its own sound
+    var lastDown = 0;
+    function down(name) {
       if (!els[name]) return;
       since[name] = lastDown = Date.now();
       els[name].classList.add('down');
-      quiet[name] = silent;
-      if (!silent) sound(name, true);
+      sound(name, true);
     }
     // Even the shortest tap stays down long enough to be seen.
     function up(name) {
@@ -196,7 +195,7 @@ SOFTWARE.
       setTimeout(function () {
         if (since[name] !== t || !els[name].classList.contains('down')) return;
         els[name].classList.remove('down');
-        if (!quiet[name]) sound(name, false);
+        sound(name, false);
       }, Math.max(0, t + 90 - Date.now()));
     }
     // The drawn keys can be pressed too.
@@ -230,7 +229,7 @@ SOFTWARE.
       held = {};
     });
     return {
-      tap: function (key, silent) { var n = cap(key, key); if (n) { down(n, silent); up(n); } },
+      tap: function (key) { var n = cap(key, key); if (n) { down(n); up(n); } },
       // Letters from a phone's keyboard may come without a key press.
       typed: function (ch) { if (Date.now() - lastDown > 60) this.tap(ch === ' ' ? 'Space' : ch); }
     };
@@ -289,7 +288,7 @@ SOFTWARE.
     var cv = document.querySelector('.ball'), g = cv.getContext('2d');
     var W = 158, H = 130, CX = 79, CY = 72, R = 72; // of the drawing, as in the style sheet
     var flecks = [], seed = 7, last = null, goX = 0, goY = 0, busy = false, then = 0;
-    var travel = 0, ticked = 0, pressed = false, clicked = 0;
+    var travel = 0, ticked = 0, pressed = false;
     function rnd() { seed = seed * 16807 % 2147483647; return seed / 2147483647; }
     for (var i = 0; i < 130; i++) {
       var z = rnd() * 2 - 1, a = rnd() * 6.2832, q = Math.sqrt(1 - z * z);
@@ -357,16 +356,18 @@ SOFTWARE.
       var st = window.codamState;
       if (st) window.codamAudio.hit(name, level * st.volume / 4);
     }
-    // The button of the mouse, down and up.  A drawn key makes its own sound.
+    // The button of the mouse, down and up, and a finger on a button of the
+    // game.  A drawn key makes its own sound.
     window.addEventListener('pointerdown', function (e) {
-      if (e.pointerType !== 'mouse' || e.button || e.target.closest('.deck i')) return;
+      if (e.button || e.target.closest('.deck i')) return;
+      if (e.pointerType !== 'mouse' && !e.target.closest('.hot')) return;
       pressed = true;
       click('mouse', 1);
     }, true);
     ['pointerup', 'pointercancel'].forEach(function (t) {
       window.addEventListener(t, function () {
         if (!pressed) return;
-        pressed = false; clicked = Date.now();
+        pressed = false;
         click('mouseUp', 1);
       }, true);
     });
@@ -384,7 +385,7 @@ SOFTWARE.
     // Coming back in somewhere else is not a movement.
     document.documentElement.addEventListener('mouseleave', function () { last = null; });
     window.addEventListener('resize', function () { requestAnimationFrame(draw); });
-    var api = { turned: 0, clicking: function () { return Date.now() - clicked < 60; } };
+    var api = { turned: 0 };
     draw();
     return api;
   })();
@@ -487,7 +488,6 @@ SOFTWARE.
         b.addEventListener('click', function () {
           if (t[0] === '?') { nameEl.focus(); return; }
           nameEl.blur();
-          codamKeys.tap(t[0], codamMouse.clicking());
           Module._codam_click(CODES[t[0]] || t[0].charCodeAt(0));
         });
         return b;

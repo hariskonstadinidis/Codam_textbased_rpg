@@ -381,11 +381,14 @@ add('browser', 'desktop-keycaps', DESKTOP, async b => {
   await key('keyDown', 'Shift', 'ShiftLeft'); await key('keyUp', 'Shift', 'ShiftLeft'); await sleep(400);
   const heard = await played() - n0;
   if (heard !== 22) bad.push(`11 fast keys made ${heard} sounds, not 22`);
-  // A mouse on the screen clicks like a mouse; the key it stands for only moves.
+  // A mouse on the screen clicks like a mouse, and leaves the keyboard alone.
   const heardNow = () => b.ev('JSON.stringify(codamAudio.heard)');
   const box = await b.rect(`document.querySelector('.hot[data-key=Enter]')`);
   const was = JSON.parse(await heardNow());
+  await b.ev(`(window.moved=[],new MutationObserver(l=>l.forEach(m=>m.target.classList.contains('down')&&moved.push(m.target.dataset.cap)))
+    .observe(document.querySelector('.deck'),{subtree:true,attributes:true,attributeFilter:['class']}),0)`);
   await b.click(box.x + box.w / 2, box.y + box.h / 2); await sleep(300);
+  if (await b.ev('moved.join()')) bad.push(`clicking continue moves the key ${await b.ev('moved.join()')}`);
   const now = JSON.parse(await heardNow()), more = n => (now[n] || 0) - (was[n] || 0);
   if (more('mouse') !== 1 || more('mouseUp') !== 1) bad.push(`a click made ${more('mouse')}+${more('mouseUp')} mouse sounds, not 1+1`);
   if (more('wide') || more('wideUp') || more('key')) bad.push('a mouse click also sounds like a key');
@@ -398,11 +401,6 @@ add('browser', 'desktop-keycaps', DESKTOP, async b => {
   await b.cmd('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }); await sleep(250);
   if (pressed !== 'J' || await down()) bad.push(`drawn J: held '${pressed}', then '${await down()}'`);
   if (await b.ev('codamKeysSent.join()') !== '106') bad.push('drawn J does not type a j');
-  // A click on the screen presses the key it stands for.
-  await b.ev(`document.querySelector('.hot[data-key=Enter]').click()`);
-  if (await down() !== 'ENTER') bad.push('clicking continue does not press ENTER');
-  await sleep(300);
-  if (await down()) bad.push('ENTER stays down after a click');
   check('browser', !bad.length, 'drawn keyboard follows the player', bad.join('; '));
 });
 
