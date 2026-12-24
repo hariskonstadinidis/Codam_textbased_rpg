@@ -628,6 +628,42 @@ The fairness proof groups boards that take the same days at every skill state:
 
 ---
 
+## Iteration 17 — the overhaul plan: its combat tested, its dirty hack taken
+
+A design document proposed half-day actions, 3-health bugs, a special effect per
+command, tool heat and nightly bug attacks, with its own pass mark: more than
+20% `DECISION` turns. Tested in a scratch model on the real bugs before any
+rebuild (one two-bug project, solved exactly, lay player):
+
+| rules | DECISION | per action | ties |
+| --- | --- | --- | --- |
+| as written | 11.1 | 7.9 | 63.7 |
+| no bug attacks | 0.0 | 0.0 | 77.7 |
+| no command effects | 0.5 | 0.3 | 79.1 |
+| best of 65 variants (health 4, no reveal) | 21.0 | 12.4 | 50.7 |
+
+An action there is half a day, so the 0.35-day mark is passed more easily
+without the choice being closer; "per action" halves the mark to match. Three
+actions a day "reaches" 44% that way. The game as shipped has 10.6% and about
+40% ties. **Not built.**
+
+**Dirty hack** (`Config::hacks`), from the same document, built with a change:
+once per project a bug with one progress to go can be covered for no day. It
+gives up the bonus part, and the evaluator reads the code 1 time in 3, 1 in 2 or
+2 in 3. The odds are on screen first, and the outcome is dealt with the run, so
+nothing is rolled after the choice. Caught: a day lost and the bug is back. On
+the last day of the last project it is the last chance.
+
+The document's own test for it was "cut it if it is always right or never used".
+n = 20 000, now part of the gate (seen seeds, then unseen):
+
+    hacks: weighed 72.42%  never 69.00%  always 62.30%  ok
+    hacks: weighed 72.08%  never 68.86%  always 62.57%  ok
+
+The fairness proof does not count on hacks: every dealt run can be won without.
+
+---
+
 ## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool

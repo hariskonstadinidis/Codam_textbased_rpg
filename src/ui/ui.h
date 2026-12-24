@@ -182,6 +182,13 @@ struct Ui {
 		menuIndex = 0;
 	}
 
+	// The bug [D] would hack: the one aimed at, else the one that can be.
+	int hackTarget() const {
+		if (game.canHack(targetBug)) return targetBug;
+		for (int b = 0; b < game.encounter().bugCount; ++b) if (game.canHack(b)) return b;
+		return -1;
+	}
+
 	void finishRunIntoSave() {
 		outcome = applyRun(rec, game.record());
 		storeSave(loginBuf, rec);

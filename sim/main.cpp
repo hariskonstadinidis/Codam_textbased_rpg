@@ -164,14 +164,22 @@ enum StratId {
 	                    // stack the first skill to Lv3 instead of spreading.
 	S_LAYEXPERT_STACK,  // same forced stack, but for the less-informed player
 	                    // (lay-expert), who benefits more from Lv3's passive.
+	S_LAYHONEST,   // lay-expert that never hacks
+	S_LAYHACKER,   // lay-expert that hacks whenever it can
 	S_PERFECT,     // knows every category outright
 	S_COUNT
 };
 
 static const char *kStratName[S_COUNT] = {
 	"random", "stubborn", "one-note", "lay", "lay-expert", "lay-trusting",
-	"coder", "coder-expert", "coder-expert-stack", "lay-expert-stack", "perfect"
+	"coder", "coder-expert", "coder-expert-stack", "lay-expert-stack", "lay-honest", "lay-hacker", "perfect"
 };
+
+// Everyone who plans.
+static bool isExpert(StratId s) {
+	return s == S_LAYEXPERT || s == S_LAYTRUST || s == S_CODEEXPERT || s == S_LAYHONEST ||
+	       s == S_LAYHACKER || s == S_LAYEXPERT_STACK || s == S_CODEEXPERT_STACK;
+}
 
 static bool readsSymptoms(StratId s) {
 	return s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK || s == S_PERFECT;
@@ -350,6 +358,45 @@ static Action bonusOrPass(const Game &g, bool readsSymptoms, bool trusts) {
 	return best < later - 1e-9 ? a : pass();
 }
 
+// Expected days to clear the board from here by honest work.  Remembered.
+static double daysToClear(const Game &g, bool readsSymptoms, bool trusts) {
+	SolverSetup setup = setupFor(g, readsSymptoms, trusts);
+	StateVec r, e, m;
+	initialState(g, setup, r, e, m);
+	EncounterSolver solver(setup);
+	std::vector<ActionValue> av;
+	solver.actions(r, e, m, av);
+	double best = av.empty() ? 0.0 : 1e18;
+	for (size_t i = 0; i < av.size(); ++i) best = std::min(best, av[i].days);
+	return best;
+}
+
+// Which bug to hack now, or -1.  Weighs the days saved against the odds of
+// losing two (the failed evaluation and the fix), and against a bonus part
+// given up.  With no days left there is nothing to weigh.
+static int hackChoice(const Game &g, bool readsSymptoms, bool trusts, bool always) {
+	const EncounterState &e = g.encounter();
+	bool any = false;
+	for (int b = 0; b < e.bugCount; ++b) any = any || g.canHack(b);
+	if (!any) return -1;
+	const double now = daysToClear(g, readsSymptoms, trusts);
+	const double caught = 2.0 * g.hackOdds(e.project) / 6.0;
+	const int later = static_cast<int>(g.projectsRemaining().size()) - 1;
+	const double bonus = g.firstFree() || !g.hasBonus() ? 0.0 : std::max(0.0, later - 1.7);
+	int pick = -1;
+	double bestEv = always || g.daysLeft() <= 0 || (later == 0 && now > g.daysLeft() + 1e-9)
+	              ? -1e18 : 1e-9;
+	for (int b = 0; b < e.bugCount; ++b) {
+		if (!g.canHack(b)) continue;
+		Game h = g;
+		Action a; a.kind = ACT_HACK; a.bug = b;
+		h.apply(a);
+		const double ev = now - daysToClear(h, readsSymptoms, trusts) - caught - bonus;
+		if (ev > bestEv) { bestEv = ev; pick = b; }
+	}
+	return pick;
+}
+
 static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem) {
 	std::vector<Action> legal = g.legalActions();
 
@@ -361,8 +408,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 	}
 
 	if (g.phase() == PHASE_PROJECT_SELECT) {
-		if (s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK ||
-		    s == S_LAYEXPERT || s == S_LAYTRUST || s == S_LAYEXPERT_STACK) {
+		if (s == S_CODER || isExpert(s)) {
 			// Play to your strength: open the project most likely to be full
 			// of the thing you are already good at.
 			int bestP = g.projectsRemaining()[0];
@@ -389,8 +435,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 			Action a; a.kind = ACT_UPGRADE; a.skill = mem.firstUpgrade;
 			return a;
 		}
-		if (s == S_CODER || s == S_CODEEXPERT || s == S_CODEEXPERT_STACK ||
-		    s == S_LAYEXPERT || s == S_LAYTRUST || s == S_LAYEXPERT_STACK) {
+		if (s == S_CODER || isExpert(s)) {
 			// Upgrade whichever Lv1 skill the projects you have left are most
 			// likely to demand.
 			unsigned mask = 0;
@@ -425,10 +470,13 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 	bool clear = true;
 	for (int b = 0; b < g.encounter().bugCount; ++b)
 		if (!g.encounter().bugs[b].fixed) clear = false;
+	if (isExpert(s) && s != S_LAYHONEST) {
+		const int b = hackChoice(g, readsSymptoms(s), s == S_LAYTRUST, s == S_LAYHACKER);
+		if (b >= 0) { Action a; a.kind = ACT_HACK; a.bug = b; return a; }
+	}
 	if (clear) {
-		const bool expert = s == S_LAYEXPERT || s == S_LAYTRUST || s == S_CODEEXPERT ||
-		                    s == S_LAYEXPERT_STACK || s == S_CODEEXPERT_STACK;
-		return expert ? bonusOrPass(g, readsSymptoms(s), s == S_LAYTRUST) : pass();
+		if (g.encounter().hackUsed) return pass();
+		return isExpert(s) ? bonusOrPass(g, readsSymptoms(s), s == S_LAYTRUST) : pass();
 	}
 
 	if (s == S_ONENOTE) {
@@ -455,7 +503,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 		return a;
 	}
 
-	if (s == S_LAYEXPERT || s == S_LAYEXPERT_STACK) return solverCommand(g, false);
+	if (s == S_LAYEXPERT || s == S_LAYEXPERT_STACK || s == S_LAYHONEST || s == S_LAYHACKER) return solverCommand(g, false);
 	if (s == S_LAYTRUST) return solverCommand(g, false, false, true);
 	if (s == S_CODEEXPERT || s == S_CODEEXPERT_STACK) return solverCommand(g, true);
 	return pickCommandByValue(g, readsSymptoms(s));
@@ -468,6 +516,7 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 struct Stats {
 	int runs = 0, wins = 0, blackholes = 0, cheats = 0;
 	long long totalDays = 0;
+	long long hacks = 0, hacksCaught = 0;
 	int floorDays = 999, ceilDays = 0;
 	std::map<int, int> dayHist;
 	long long toolUse[TOOL_COUNT] = {0, 0, 0};
@@ -582,7 +631,7 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 			// Illegal choice (out of days): fall back to whatever is legal.
 			std::vector<Action> legal = g.legalActions();
 			if (legal.empty()) break;
-			if (!g.apply(legal[0])) break;
+			if (!g.apply(s == S_LAYHONEST ? pass() : legal[0])) break;
 		}
 		if (g.phase() == PHASE_MILESTONE_START) g.beginMilestone();
 	}
@@ -595,6 +644,8 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 		st.upgradeRuns++;
 		if (upgradePicks[0] == upgradePicks[1]) st.upgradeStacked++;
 	}
+	st.hacks += g.record().hacks;
+	st.hacksCaught += g.record().hacksCaught;
 	st.runs++;
 	st.perfectSum += g.perfectDays();
 	if (g.record().cheatSeen) st.cheats++;
@@ -625,6 +676,7 @@ static const int kChunk = 250;
 static void merge(Stats &a, const Stats &b) {
 	a.runs += b.runs; a.wins += b.wins; a.blackholes += b.blackholes; a.cheats += b.cheats;
 	a.totalDays += b.totalDays;
+	a.hacks += b.hacks; a.hacksCaught += b.hacksCaught;
 	a.floorDays = std::min(a.floorDays, b.floorDays);
 	a.ceilDays  = std::max(a.ceilDays, b.ceilDays);
 	for (std::map<int, int>::const_iterator it = b.dayHist.begin(); it != b.dayHist.end(); ++it)
@@ -700,6 +752,20 @@ static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
 		std::printf("  %s\n", good ? "ok" : "OUT OF BAND");
 		ok = ok && good;
 	}
+	// The hack has to be a choice: hacking everything must lose to weighing it,
+	// and so must never hacking.
+	if (cfg.hacks) {
+		double win[3];
+		const StratId who[3] = {S_LAYEXPERT, S_LAYHONEST, S_LAYHACKER};
+		for (int k = 0; k < 3; ++k) {
+			const Stats st = runMany(who[k], cfg, n, offset, jobs, false);
+			win[k] = st.runs ? 100.0 * st.wins / st.runs : 0.0;
+		}
+		const bool good = win[0] > win[1] && win[0] > win[2];
+		std::printf("  hacks: weighed %.2f%%  never %.2f%%  always %.2f%%  %s\n",
+		            win[0], win[1], win[2], good ? "ok" : "NOT A CHOICE");
+		ok = ok && good;
+	}
 	return ok;
 }
 
@@ -736,6 +802,9 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 	if (gr)
 		std::printf("               grades 125/125 on %4.1f%% of passed projects\n",
 		            100.0 * s.grade125 / gr);
+	if (s.hacks)
+		std::printf("               hacks %.2f a run, %.0f%% of them caught\n",
+		            static_cast<double>(s.hacks) / s.runs, 100.0 * s.hacksCaught / s.hacks);
 	if (s.bonusOffered)
 		std::printf("               bonus part done on %.1f%% of projects with more to come, %.2f days a run\n",
 		            100.0 * s.bonusTaken / s.bonusOffered, static_cast<double>(s.bonusDays) / s.runs);
@@ -855,6 +924,7 @@ int main(int argc, char **argv) {
 		else if (a == "--eval-fail" && i + 1 < argc) cfg.evalCostOnFail = std::atoi(argv[++i]);
 		else if (a == "--links" && i + 1 < argc)    cfg.linkPercent = std::atoi(argv[++i]);
 		else if (a == "--no-bonus")                 cfg.bonusPart = false;
+		else if (a == "--no-hacks")                 cfg.hacks = false;
 		else if (a == "--no-hints")                 cfg.valgrindHints = false;
 		else if (a == "--no-lv3")                   cfg.lv3RevealsCategory = false;
 		else if (a == "--telegraphs" && i + 1 < argc) cfg.telegraphs = std::atoi(argv[++i]) != 0;

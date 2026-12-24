@@ -48,6 +48,7 @@ inline std::string dayStory(const RunRecord &r) {
 	std::string s = fmt("%d fixing, %d ruling things out", r.daysFixing, r.daysRuling);
 	if (r.daysFailed) s += fmt(r.daysFailed == 1 ? ", %d failed evaluation" : ", %d failed evaluations", r.daysFailed);
 	s = fmt(r.days == 1 ? "%d day: " : "%d days: ", r.days) + s + ".";
+	if (r.hacks) s += fmt(r.hacks == 1 ? " %d hack, %d caught." : " %d hacks, %d caught.", r.hacks, r.hacksCaught);
 	if (r.spreadWork) s += fmt(" Spreading added %d work.", r.spreadWork);
 	return s;
 }
@@ -449,7 +450,7 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 	const int need = ui.game.needFor(index);
 
 	std::string tag;
-	if (b.fixed) tag = "FIXED";
+	if (b.fixed) tag = b.hacked ? "HACKED" : "FIXED";
 	else if (b.revealed) tag = std::string(categoryTag(bd.category)) + " " +
 	                           categoryGlyph(bd.category);
 	else tag = "[???]";
@@ -499,8 +500,15 @@ inline void drawBugPanel(Ui &ui, const Rect &r, int index) {
 	gr.bar(cx, row, std::max(need, 2), std::min(b.progress, need),
 	       b.fixed ? CS_DIM : CS_BRIGHT, CS_DIM);
 	cx += std::max(need, 2);
-	gr.text(cx, row, fmt(" %d/%d", std::min(b.progress, need), need),
-	        b.fixed ? CS_GHOST : CS_NORMAL);
+	cx = gr.text(cx, row, fmt(" %d/%d", std::min(b.progress, need), need),
+	             b.fixed ? CS_GHOST : CS_NORMAL);
+	if (ui.hackTarget() != index) return;
+	// One progress to go: it can be papered over.  The odds sit on [E].
+	const int room = r.x + r.w - 2 - cx;
+	const std::string hack = room >= 18 ? "[D] dirty hack" : room >= 9 ? "[D] hack" : "[D]";
+	const int hx = r.x + r.w - 2 - CellGrid::visualWidth(hack);
+	gr.text(hx, row, hack, CS_BRIGHT);
+	ui.hit(hx - 1, row, r.x + r.w - hx + 1, 2, "d");
 }
 
 inline void drawTool(Ui &ui, const Rect &r, int t) {
@@ -540,6 +548,12 @@ inline void drawTool(Ui &ui, const Rect &r, int t) {
 	}
 }
 
+// How often this evaluator finds a hack: "1 in 3".
+inline std::string hackOdds(const Ui &ui) {
+	const int k = ui.game.hackOdds(ui.game.encounter().project);
+	return k == 3 ? "1 in 2" : fmt("%d in %d", k % 2 ? k : k / 2, k % 2 ? 6 : 3);
+}
+
 inline void drawEvaluate(Ui &ui, const Rect &r) {
 	CellGrid &gr = ui.grid;
 	bool clear = true;
@@ -550,13 +564,17 @@ inline void drawEvaluate(Ui &ui, const Rect &r) {
 	       r.w >= 16 ? "[E] evaluate" : "E evaluate",
 	       clear ? CS_BRIGHT : CS_NORMAL);
 	const int iw = r.w - 2;
-	const char *note = clear ? (ui.game.bonusDone() ? "now: 125/125" : "now: 100/100") : iw >= 18 ? "a day, if it fails"
+	const char *note = clear ? (ui.game.bonusDone() ? "now: 125/125" : ui.game.hackPending() ? "100/100 or -1 day" : "now: 100/100") : iw >= 18 ? "a day, if it fails"
 	                                                          : "fail: -1 day";
+	// Only when a hack is on the table: what this evaluator would make of it.
+	const bool hack = ui.game.hackPending() || ui.hackTarget() >= 0;
 	if (r.h >= 4) {
 		gr.textClipped(r.x + 1, r.y + 1, iw, "Book it", clear ? CS_BRIGHT : CS_NORMAL);
+		if (hack && r.h >= 5) gr.textClipped(r.x + 1, r.y + 2, iw, "hack seen " + hackOdds(ui), CS_ACCENT);
 		gr.textClipped(r.x + 1, r.y + r.h - 2, iw, note, CS_DIM);
 	} else {
-		gr.textClipped(r.x + 1, r.y + 1, iw, note, clear ? CS_BRIGHT : CS_DIM);
+		gr.textClipped(r.x + 1, r.y + 1, iw, hack ? (iw >= 16 ? "hack seen " : "seen ") + hackOdds(ui) : std::string(note),
+		               hack ? CS_ACCENT : clear ? CS_BRIGHT : CS_DIM);
 	}
 }
 
@@ -736,8 +754,8 @@ inline void drawReport(Ui &ui) {
 	const bool slim = ui.narrow();
 	const Rect w = window(ui, windowRect(ui), slim ? "records" : "Records", "RUN COMPLETE");
 	const Rect t{w.x, w.y, w.w, w.h - 3}; // the button owns the bottom rows
-	int y = para(gr, w, w.y, fmt(slim ? "Milestone 1 cleared in %d days. Best possible this run: %d."
-	                                  : "Cleared in %d days. Best possible this run: %d.",
+	int y = para(gr, w, w.y, fmt(slim ? "Milestone 1 cleared in %d days. Best without hacks: %d."
+	                                  : "Cleared in %d days. Best possible without hacks: %d.",
 	                             r.days, r.perfectDays), CS_BRIGHT);
 	y = para(gr, w, y + 1, slim ? "project        days best grade"
 	                            : "project           days   best   grade", CS_DIM);
@@ -765,7 +783,8 @@ inline void drawReport(Ui &ui) {
 	                       : "TOTAL %d. %d days of the deadline left.", r.days, slack), CS_NORMAL);
 
 	const int lost = r.days - r.perfectDays;
-	y = para(gr, w, y + 1, lost <= 0 ? std::string("That was the optimal line.")
+	y = para(gr, w, y + 1, lost < 0 ? "Faster than honest work allows. " + dayStory(r)
+	         : lost == 0 && !r.hacks ? std::string("That was the optimal line.")
 	         : dayStory(r), CS_NORMAL);
 	// The record already includes this run; the outcome says what it changed.
 	if (ui.outcome.beatBest)
@@ -837,8 +856,10 @@ inline void drawReadme(Ui &ui) {
 	         CS_NORMAL);
 	y = para(gr, r, y, "Both fixed: 100/100. The bonus part makes it 125, and the first one earns "
 	         "make -j: the first command in every later project is free.", CS_NORMAL);
+	y = para(gr, r, y, "One progress to go? Hack it for no day. If the evaluator reads the code, a "
+	         "day is lost and the bug is back.", CS_NORMAL);
 	if (!ui.narrow()) {
-		y = para(gr, r, y + 1, "[1][2] aim at a bug  [V] valgrind  [G] gdb  [S] strace", CS_DIM);
+		y = para(gr, r, y + 1, "[1][2] aim at a bug  [V] valgrind  [G] gdb  [S] strace  [D] hack", CS_DIM);
 		y = para(gr, r, y, "[E] evaluate: passes a clean board, costs a day if a bug is left", CS_DIM);
 		y = para(gr, r, y, "[P] projects  [I] mail  [K] skills  [L] records  [Esc] close", CS_DIM);
 	} else {
@@ -916,7 +937,7 @@ inline void drawBlackhole(Ui &ui) {
 	y += slim ? 0 : 1;
 	const EncounterState &e = ui.game.encounter();
 	if (e.project >= 0 && !e.passed) y = drawLeftovers(ui, Rect{r.x, y, w, 0});
-	say(fmt(slim ? "best possible: day %d" : "best possible line this run: day %d", rr.perfectDays) +
+	say(fmt(slim ? "best without hacks: day %d" : "best possible line without hacks: day %d", rr.perfectDays) +
 	    (slim ? "" : fmt(".  Runs %d, cleared %d, blackholed %d.", ui.rec.runs, ui.rec.clears,
 	                     ui.rec.blackholed)), CS_DIM);
 	const int bw = std::min(32, gr.cols() - 2);

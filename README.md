@@ -36,6 +36,7 @@ You never type a command — commands are buttons, the terminal is for output.
 | --- | --- |
 | `1` `2` | aim at a bug |
 | `V` `G` `S` | run valgrind / gdb / strace at it |
+| `D` | dirty hack, when a bug has one progress to go |
 | `E` | book the evaluation |
 | `space` | skip the typewriter |
 | `M` | reduce motion (shake, scanlines, typing) |
@@ -55,6 +56,12 @@ matters. With both fixed you can hand the project in for 100/100, or spend days
 on a bonus part for 125/125. The first bonus part also earns `make -j`: from then
 on the first command in every project costs no day.
 
+Once per project, a bug with one progress to go can be hacked: no day, no bonus
+part, and the evaluator may read the code. How often they do is on the evaluate
+button before you decide. If they catch it, you lose a day and the bug is back.
+Who evaluates and what they will find is settled when the run is dealt, not
+rolled when you press the key.
+
 How long a bug takes and whether it spreads are dealt again every run, so the
 labels never give its category away. When the numbers on the screen show that a
 run can no longer be won, the game says so and `X` ends it. Losing shows what
@@ -66,7 +73,7 @@ or honestly ambiguous. Every category carries a text tag and a distinct shape,
 and a wrong command tells you what it eliminated. Knowing the tools saves you
 days; it is never required. That claim is [measured in simulation](TUNING.md): a
 modelled player who reads only the everyday symptoms, and plays the rest
-optimally, clears the milestone 69% of the time. It has not been tested on
+optimally, clears the milestone 72% of the time. It has not been tested on
 people.
 
 ## What is where

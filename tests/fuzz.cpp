@@ -18,16 +18,16 @@ static long long g_run = 0;
 	std::exit(1); } } while (0)
 
 struct Snapshot {
-	int phase, day, sum, bugs, project, cmds, prog, ext, done;
+	int phase, day, sum, bugs, project, cmds, prog, ext, done, hacks;
 	bool operator==(const Snapshot &o) const {
 		return phase == o.phase && day == o.day && sum == o.sum && bugs == o.bugs &&
-		       project == o.project && cmds == o.cmds && prog == o.prog && ext == o.ext && done == o.done;
+		       project == o.project && cmds == o.cmds && prog == o.prog && ext == o.ext && done == o.done && hacks == o.hacks;
 	}
 };
 
 static Snapshot snap(const Game &g) {
 	Snapshot s = {g.phase(), g.day(), 0, g.encounter().bugCount, g.encounter().project,
-	              g.encounter().commandsRun, 0, 0, g.record().projectsDone};
+	              g.encounter().commandsRun, 0, 0, g.record().projectsDone, g.record().hacks};
 	for (int c = 0; c < CAT_COUNT; ++c) s.sum = s.sum * 10 + g.stats().level[c];
 	for (int b = 0; b < g.openBugs(); ++b) {
 		s.prog = s.prog * 16 + g.encounter().bugs[b].progress;
@@ -85,7 +85,7 @@ int main(int argc, char **argv) {
 			if (rng.roll(10) == 0) { // anything, legal or not (indices in range)
 				wild = true;
 				a = Action();
-				a.kind    = static_cast<ActionKind>(rng.roll(5));
+				a.kind    = static_cast<ActionKind>(rng.roll(6));
 				a.tool    = rng.roll(TOOL_COUNT);
 				a.bug     = rng.roll(7) - 2;
 				a.project = rng.roll(projectCount() + 2) - 1;
@@ -107,6 +107,8 @@ int main(int argc, char **argv) {
 				const BugState &bs = g.encounter().bugs[b];
 				INVARIANT(bs.extra >= 0 && bs.extra <= cfg.escalationCap);
 				INVARIANT(bs.fixed == (bs.progress >= g.needFor(b)));
+				INVARIANT(!bs.hacked || (bs.fixed && g.encounter().hackUsed));
+				INVARIANT(!g.encounter().hackUsed || !g.encounter().bonusOpen);
 				// Elimination never rules out the truth.
 				INVARIANT(!bs.ruledOut[bugDef(bs.def).category]);
 			}
@@ -119,8 +121,9 @@ int main(int argc, char **argv) {
 		if (g.record().cleared) {
 			wins++;
 			INVARIANT(!wasLost); // "can no longer be won" is never wrong
-			// Nobody beats the perfect line.
-			if (stock) INVARIANT(g.record().days >= g.perfectDays());
+			// Nobody beats the perfect line without a hack that got through.
+			if (stock && g.record().hacks == g.record().hacksCaught)
+				INVARIANT(g.record().days >= g.perfectDays());
 		} else {
 			losses++;
 		}

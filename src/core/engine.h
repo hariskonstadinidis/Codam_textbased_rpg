@@ -51,6 +51,11 @@ public:
 	int  bonusDaysFor(int project, const PlayerStats &st) const;
 	bool hasBonus() const { return cfg_.bonusPart && cfg_.bugsPerBoard < 4; }
 	bool firstFree() const { return firstFree_; }
+	// Whether this bug can be hacked right now, whether one already is, and how
+	// often this project's evaluator reads the code, in sixths.
+	bool canHack(int bug) const;
+	bool hackPending() const;
+	int  hackOdds(int project) const { return hackOdds_[project]; }
 	// Bugs a command may be aimed at: the board's, then the bonus once open.
 	int  openBugs() const { return enc_.bugCount + (enc_.bonusOpen ? 1 : 0); }
 	bool bonusDone() const { return enc_.bonusOpen && enc_.bugs[enc_.bugCount].fixed; }
@@ -95,6 +100,11 @@ private:
 	void  warnIfLost();
 	void  dealTraits(int attempt);
 	void  openBonus();
+	void  doHack(int bug);
+	bool  hackCaught();
+	void  boardChanged();
+	void  tellAboutHacks();
+	bool  hackClears() const;
 	void  progressBug(int bug, int gain);
 	void  escalateOthers(int spared);
 	int   needOf(const BugState &b) const;
@@ -134,9 +144,12 @@ private:
 	size_t           lastActionStart_ = 0;
 	int              drawn_[8][4] = {{0}};   // bugs per project, fixed at run start
 	BugTraits        traits_[8][4];          // how each of them behaves this run
+	int              hackOdds_[8]   = {0};
+	bool             strict_[8]     = {false}; // this one reads the code
 	int              redeals_      = 0;
 	bool             lostShown_    = false;
 	bool             firstFree_    = false;
+	bool             hackTold_     = false;
 	int              cheatShown_   = 0;
 	int              missVariant_  = 0;
 };

@@ -20,6 +20,8 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
 
 - Iteration 16: linked bugs, an optional bonus part (125/125, earns make -j) and
   symptoms that match the project's advertised mix.
+- Iteration 17: the dirty hack (`D`). The overhaul plan's combat was modelled and
+  not built: it misses its own pass mark.
 
 ## Next steps
 1. Verifier: update `tests/web/run.mjs` for the new layout using

@@ -486,6 +486,34 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     check('browser', !bad.length, `${view.name} bonus part earns make -j`, bad.join('; '));
   });
 
+for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
+  add('browser', `${view.name}-hack`, view, async b => {
+    await b.load(method);
+    await login(b, method, 'jdoe');
+    const bad = [], find = async n => (await b.hook()).targets.find(t => t.name === n);
+    await press(b, method, step('1', 20, 8));
+    if (await find('d')) bad.push('a hack is offered before any work');
+    // Not every board stops one progress short: play on until one does.
+    for (let i = 0; i < 150 && !await find('d'); i++) {
+      const phase = await b.phase();
+      const k = phase === 'blackhole' || phase === 'summary' ? 'r' : phase !== 'encounter' ? '1'
+        : await find('3') ? 'e' : ['1', 'v', 'g', 's', '2', 'v', 'g', 's'][i % 8];
+      await press(b, method, step(k, 13, 32));
+    }
+    const day = (await b.hook()).day, t = await find('d');
+    await b.save('hack');
+    if (!t) bad.push('no hack was ever offered');
+    else {
+      const at = [t.x + t.w / 2, t.y + t.h / 2];
+      await (method === 'touch' ? b.tap(...at) : b.click(...at));
+      await sleep(300);
+      await b.save('hacked');
+      if (await find('d')) bad.push('a second hack is offered');
+      if ((await b.hook()).day !== day) bad.push('the hack cost a day');
+    }
+    check('browser', !bad.length, `${view.name} a bug can be hacked once, for no day`, bad.join('; '));
+  });
+
 add('browser', 'desktop-desk', DESKTOP, async b => {
   await b.load();
   const names = async () => (await b.hook()).targets.map(t => t.name);

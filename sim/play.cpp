@@ -137,7 +137,10 @@ static void screen(const Game &g) {
 				std::printf("    %s\n", b.traits.link == LINK_HIDES
 				            ? "!! hides the other bug: nothing works on it until this is fixed"
 				            : "helps the other bug: fixing this gives it 1 progress");
-			std::printf("    progress %d/%d\n", std::min(b.progress, need), need);
+			std::printf("    progress %d/%d%s\n", std::min(b.progress, need), need, b.hacked ? "  (hacked)" : "");
+			if (g.canHack(i))
+				std::printf("    h%d=hack it: no day now, no bonus part; caught %d in 6: a day lost and the bug is back\n",
+				            i + 1, g.hackOdds(e.project));
 		}
 		std::printf("commands: ");
 		for (int t = 0; t < TOOL_COUNT; ++t)
@@ -170,6 +173,9 @@ static bool act(Game &g, const std::string &s) {
 	} else if (g.phase() == PHASE_ENCOUNTER) {
 		if (s == "e") {
 			a.kind = ACT_EVALUATE;
+		} else if (s.size() == 2 && s[0] == 'h' && s[1] >= '1' && s[1] <= '9') {
+			a.kind = ACT_HACK;
+			a.bug = s[1] - '1';
 		} else {
 			const char *tools = "vgs", *t = std::strchr(tools, s[0]);
 			if (s.size() != 2 || !t || !*t || s[1] < '1' || s[1] > '9') return false;

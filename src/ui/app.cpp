@@ -537,6 +537,10 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 					a.tool = (c == 'v') ? TOOL_VALGRIND : (c == 'g') ? TOOL_GDB : TOOL_STRACE;
 					ui.doAction(a);
 					return;
+				} else if (c == 'd' && ui.hackTarget() >= 0) {
+					Action a; a.kind = ACT_HACK; a.bug = ui.hackTarget();
+					ui.doAction(a);
+					return;
 				} else if (c == 'e') {
 					Action a; a.kind = ACT_EVALUATE;
 					ui.doAction(a);

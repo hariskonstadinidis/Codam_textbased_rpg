@@ -124,6 +124,7 @@ struct BugState {
 	int  progress  = 0;
 	int  extra     = 0;      // extra progress this bug has grown to need
 	bool fixed     = false;
+	bool hacked    = false;  // fixed, but only as far as nobody reads the code
 	bool revealed  = false;  // player knows the category for certain
 	bool ruledOut[CAT_COUNT] = {false, false, false};
 };
@@ -132,6 +133,7 @@ struct EncounterState {
 	int      project       = -1;
 	BugState bugs[4];        // the bonus bug, once it is open, is bugs[bugCount]
 	bool     bonusOpen     = false;
+	bool     hackUsed      = false; // one per project; it gives up the bonus
 	bool     startedFree   = false; // make -j paid for the first command
 	int      bugCount      = 0;
 	int      commandsRun   = 0;   // zero when EVALUATE is pressed => the -42 gag
@@ -170,6 +172,8 @@ struct RunRecord {
 	int         daysFailed  = 0;     // evaluations booked too early
 	int         spreadWork  = 0;     // extra work from bugs left to spread
 	int         bonusParts  = 0;
+	int         hacks       = 0;
+	int         hacksCaught = 0;
 	bool        gaveUp      = false; // ended by the player once it was lost
 };
 
@@ -198,7 +202,8 @@ enum ActionKind {
 	ACT_COMMAND,     // tool + bug
 	ACT_EVALUATE,
 	ACT_UPGRADE,     // skill
-	ACT_GIVE_UP      // only once the run is lost
+	ACT_GIVE_UP,     // only once the run is lost
+	ACT_HACK         // bug; only with one progress to go
 };
 
 struct Action {

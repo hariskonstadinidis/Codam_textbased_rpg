@@ -49,6 +49,14 @@ struct Config {
 	// first command in every project costs no day.
 	bool bonusPart           = true;
 
+	// The dirty hack: once per project, a bug with one progress to go can be
+	// papered over for no days.  It gives up the bonus part, and if this
+	// project's evaluator reads the code (dealt with the run, in sixths, and the
+	// odds are on screen) the bug is back and the evaluation costs its day.
+	// TUNING.md, iteration 17.
+	bool hacks               = true;
+	int  hackOdds[3]         = {2, 3, 4};
+
 	// --- Skills (spec 5) -------------------------------------------------
 	int  maxLevel            = 3;
 	int  progressAtLv1       = 1;   // two hits to kill a bug

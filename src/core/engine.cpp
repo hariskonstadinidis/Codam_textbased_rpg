@@ -58,6 +58,7 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	missVariant_ = 0;
 	lostShown_ = false;
 	firstFree_ = false;
+	hackTold_ = false;
 
 	// You already survived the Piscine.  One skill is sharp. (spec 5)
 	startingSkill_ = Rng(mixSeed(seed, 0xB0D1)).roll(CAT_COUNT);
@@ -78,6 +79,13 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 			drawn_[p][i] = pool[k];
 			pool.erase(pool.begin() + k);
 		}
+	}
+
+	// Who evaluates each project is settled now too: nothing is rolled later.
+	for (int p = 0; p < milestone1ProjectCount(); ++p) {
+		Rng r(mixSeed(seed, 0xE000 + static_cast<uint64_t>(p) * 0x9E37));
+		hackOdds_[p] = cfg_.hackOdds[r.roll(3)];
+		strict_[p]   = r.roll(6) < hackOdds_[p];
 	}
 
 	// A deal that perfect play could not finish in time, leaving every bonus
@@ -269,6 +277,12 @@ void Game::openEncounter(int project) {
 		     k == LINK_HIDES ? ST_ACCENT : ST_BRIGHT);
 	}
 	if (firstFree_) emit("make -j: the first command here costs no day.", ST_BRIGHT);
+	if (cfg_.hacks) {
+		static const char *kOften[] = {"never", "1 time in 6", "1 time in 3", "half the time",
+		                               "2 times in 3", "5 times in 6", "every time"};
+		emit(std::string("The evaluator for this one reads the code ") + kOften[hackOdds_[project]] + ".",
+		     ST_NORMAL);
+	}
 	applyLv3Passive();
 	phase_ = PHASE_ENCOUNTER;
 	lastActionStart_ = 0;
@@ -346,7 +360,7 @@ void Game::progressBug(int bug, int gain) {
 	b.progress += gain;
 	if (b.progress < needOf(b)) return;
 	b.fixed = b.revealed = true;
-	emit("   FIXED: " + std::string(bugDef(b.def).onFix), ST_BRIGHT);
+	if (!b.hacked) emit("   FIXED: " + std::string(bugDef(b.def).onFix), ST_BRIGHT);
 	if (b.traits.link != LINK_HELPS) return;
 	for (int i = 0; i < enc_.bugCount; ++i) {
 		if (enc_.bugs[i].fixed) continue;
@@ -373,6 +387,88 @@ void Game::openBonus() {
 		emit("   it also earns make -j: the first command in every later project costs no day.", ST_NORMAL);
 }
 
+// ---------------------------------------------------------------------------
+//  The dirty hack
+// ---------------------------------------------------------------------------
+
+bool Game::canHack(int bug) const {
+	if (!cfg_.hacks || phase_ != PHASE_ENCOUNTER || enc_.hackUsed) return false;
+	if (bug < 0 || bug >= enc_.bugCount || enc_.bugs[bug].fixed) return false;
+	return needOf(enc_.bugs[bug]) - enc_.bugs[bug].progress == 1 && hiddenBy(bug) < 0;
+}
+
+bool Game::hackPending() const {
+	for (int i = 0; i < enc_.bugCount; ++i) if (enc_.bugs[i].hacked) return true;
+	return false;
+}
+
+// Would a hack finish the board from here, with no more commands?
+bool Game::hackClears() const {
+	for (int i = 0; i < enc_.bugCount; ++i) {
+		if (!canHack(i)) continue;
+		bool all = true;
+		for (int j = 0; j < enc_.bugCount; ++j)
+			if (j != i && !enc_.bugs[j].fixed)
+				all = all && enc_.bugs[i].traits.link == LINK_HELPS &&
+				      needOf(enc_.bugs[j]) - enc_.bugs[j].progress == 1;
+		if (all) return true;
+	}
+	return false;
+}
+
+// Said once a run, the first time it matters: the price before the offer.
+void Game::tellAboutHacks() {
+	if (hackTold_) return;
+	for (int i = 0; i < enc_.bugCount; ++i) {
+		if (!canHack(i)) continue;
+		hackTold_ = true;
+		emit("-> bug " + std::to_string(i + 1) + " has one progress to go: a dirty hack covers it for no day, "
+		     "but no bonus part. If the evaluator reads the code, you lose a day and it is back.", ST_NORMAL);
+		return;
+	}
+}
+
+void Game::doHack(int bug) {
+	enc_.hackUsed = true;
+	record_.hacks++;
+	emitRule();
+	emit(user_ + "@codam:~/" + projectDef(enc_.project).id +
+	     "$ git commit -m \"it works, do not touch\"  # bug " + std::to_string(bug + 1), ST_BRIGHT);
+	emit("-> HACKED. no day spent. bug " + std::to_string(bug + 1) +
+	     " stays quiet as long as nobody reads the code.", ST_BRIGHT);
+	enc_.bugs[bug].hacked = true;
+	progressBug(bug, 1);
+	boardChanged();
+	checkDeadline();
+	warnIfLost();
+}
+
+// The evaluator opens the file.  Returns whether they found it.
+bool Game::hackCaught() {
+	bool found = false;
+	for (int i = 0; i < enc_.bugCount; ++i) {
+		BugState &b = enc_.bugs[i];
+		if (!b.hacked) continue;
+		b.hacked = b.fixed = false;
+		b.progress = needOf(b) - 1;
+		record_.hacksCaught++;
+		found = true;
+		emit("Evaluator: and what is this supposed to be?", ST_ACCENT);
+		emit("!! CAUGHT. bug " + std::to_string(i + 1) + " is back: 1 progress to go, " +
+		     categoryTag(bugDef(b.def).category) + ".", ST_ACCENT);
+	}
+	return found;
+}
+
+// After a command or a hack: is there anything left to do here?
+void Game::boardChanged() {
+	if (!boardClear()) return;
+	if (hackPending())
+		emit("Everything looks fixed. Book the evaluation, and hope nobody scrolls down.", ST_BRIGHT);
+	else if (hasBonus() && !enc_.hackUsed) openBonus();
+	else emit("Everything is fixed. Book the evaluation.", ST_BRIGHT);
+}
+
 bool Game::boardClear() const {
 	for (int i = 0; i < enc_.bugCount; ++i)
 		if (!enc_.bugs[i].fixed) return false;
@@ -391,8 +487,8 @@ std::vector<Action> Game::legalActions() const {
 			out.push_back(a);
 		}
 	} else if (phase_ == PHASE_ENCOUNTER) {
-		// Out of days: by construction the only reachable state here is a
-		// cleared board on the last project, where passing is free.
+		// Out of days: the only reachable states here are the last project
+		// with its board clear, where passing is free, or one hack from it.
 		if (day_ < cfg_.milestoneDeadline) {
 			const ProjectDefinition &pd = projectDef(enc_.project);
 			for (int b = 0; b < openBugs(); ++b) {
@@ -403,6 +499,11 @@ std::vector<Action> Game::legalActions() const {
 					out.push_back(a);
 				}
 			}
+		}
+		for (int b = 0; b < enc_.bugCount; ++b) {
+			if (!canHack(b)) continue;
+			Action h; h.kind = ACT_HACK; h.bug = b;
+			out.push_back(h);
 		}
 		Action e; e.kind = ACT_EVALUATE;
 		out.push_back(e);
@@ -446,6 +547,11 @@ bool Game::apply(const Action &a) {
 			if (a.skill < 0 || a.skill >= CAT_COUNT) return false;
 			if (stats_.level[a.skill] >= cfg_.maxLevel) return false;
 			doUpgrade(a.skill);
+			return true;
+
+		case ACT_HACK:
+			if (!canHack(a.bug)) return false;
+			doHack(a.bug);
 			return true;
 
 		case ACT_GIVE_UP:
@@ -526,9 +632,9 @@ void Game::doCommand(int tool, int bugIndex) {
 			firstFree_ = true;
 			emit("   you have make -j now: the first command in every project costs no day.", ST_BRIGHT);
 		}
-	} else if (!bonus && boardClear()) {
-		if (hasBonus()) openBonus();
-		else emit("Everything is fixed. Book the evaluation.", ST_BRIGHT);
+	} else if (!bonus) {
+		boardChanged();
+		tellAboutHacks();
 	}
 
 	checkDeadline();
@@ -574,10 +680,13 @@ int Game::minDaysLeft() const {
 			days += (std::max(0, work) + gain - 1) / gain * cfg_.commandCost;
 		}
 		if (firstFree_ && enc_.commandsRun == 0) days = std::max(0, days - cfg_.commandCost);
+		if (cfg_.hacks && !enc_.hackUsed) days = std::max(0, days - cfg_.commandCost);
 	}
 	const int gain = std::max(cfg_.progressAtLv1, cfg_.progressAtLv2);
 	const int bug = (cfg_.progressToFix + gain - 1) / gain * cfg_.commandCost;
-	days += untouched * (cfg_.bugsPerBoard * bug + cfg_.evalCostOnPass);
+	// A hack can take one more day off each project still to open.
+	const int hack = cfg_.hacks ? cfg_.commandCost : 0;
+	days += untouched * (cfg_.bugsPerBoard * bug - hack + cfg_.evalCostOnPass);
 	// make -j takes a day off each later project; earning it takes one.
 	const int later = phase_ == PHASE_ENCOUNTER ? untouched : untouched - 1;
 	if (firstFree_)      days -= untouched * cfg_.commandCost;
@@ -622,13 +731,18 @@ void Game::doEvaluate() {
 		return;
 	}
 
-	if (!boardClear()) {
-		day_ += cfg_.evalCostOnFail;
-		enc_.daysSpent += cfg_.evalCostOnFail;
-		record_.daysFailed += cfg_.evalCostOnFail;
+	const bool ready = boardClear();
+	if (!ready || (hackPending() && strict_[enc_.project])) {
 		emit(std::string(user_) + "@codam:~$ book evaluation", ST_BRIGHT);
-		emit(named(pd.evalFail), ST_ACCENT);
-		emit("-> one day gone. the bugs are still there.", ST_NORMAL);
+		const bool caught = ready && hackCaught(); // open bugs are what they see first
+		const int cost = std::min(cfg_.evalCostOnFail, daysLeft());
+		day_ += cost;
+		enc_.daysSpent += cost;
+		record_.daysFailed += cost;
+		if (!caught) emit(named(pd.evalFail), ST_ACCENT);
+		if (!cost) { blackhole(); return; } // that was the last try
+		emit(caught ? "-> one day gone, and the bug still needs fixing."
+		            : "-> one day gone. the bugs are still there.", ST_NORMAL);
 		checkDeadline();
 		warnIfLost();
 		return;
@@ -650,6 +764,7 @@ void Game::passProject() {
 	emit(std::string(user_) + "@codam:~$ book evaluation", ST_BRIGHT);
 	emit(named(full ? pd.evalFullClear : pd.evalPass), ST_BRIGHT);
 	if (full) emit("125/125 -- Outstanding project!", ST_BRIGHT);
+	if (hackPending()) emit("(nobody scrolled down. the hack got through.)", ST_NORMAL);
 	lastEvaluation_.assign(log_.begin() + from, log_.end());
 
 	const int slot = record_.projectsDone;
@@ -699,7 +814,7 @@ bool Game::canStillFinish() const {
 	if (remaining_.size() != 1) return false;
 	if (phase_ != PHASE_ENCOUNTER) return false;
 	if (remaining_[0] != enc_.project) return false;
-	if (!boardClear()) return false;
+	if (!boardClear() && !hackClears()) return false;
 	return cfg_.evalCostOnPass == 0;
 }
 

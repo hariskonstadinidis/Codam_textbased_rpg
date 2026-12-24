@@ -445,7 +445,10 @@ static void testValgrindHint() {
 
 static void testLostRun() {
 	Game g = fresh(5);
-	CHECK(g.minDaysLeft() == 5 && !g.lost());       // two bugs each, a day each, make -j saving one
+	CHECK(g.minDaysLeft() == 2 && !g.lost());       // two bugs each, a day each, make -j and a hack a project
+	Config honest;
+	honest.hacks = false;
+	CHECK(fresh(5, honest).minDaysLeft() == 5);
 	CHECK(!g.apply(act(ACT_GIVE_UP)));              // not while it can be won
 	g.apply(act(ACT_SELECT_PROJECT));
 	g.apply(act(ACT_COMMAND, wrongTool(g, 0), 0));
@@ -471,6 +474,107 @@ static void testLostRun() {
 	SaveRecord r;
 	applyRun(r, g.record());
 	CHECK(r.runs == 1 && r.blackholed == 1); // it counts, so quitting hides nothing
+}
+
+// Works on `bug` with the right command until one progress is left.
+static bool toLast(Game &g, int bug) {
+	for (int i = 0; i < 6 && g.phase() == PHASE_ENCOUNTER && !g.canHack(bug); ++i)
+		if (!g.apply(act(ACT_COMMAND, category(g, bug), bug))) return false;
+	return g.canHack(bug);
+}
+
+static bool said(const Game &g, const char *what) {
+	for (size_t i = g.lastActionStart(); i < g.log().size(); ++i)
+		if (g.log()[i].text.find(what) != std::string::npos) return true;
+	return false;
+}
+
+static void testHack() {
+	int through = 0, caught = 0, lastDay = 0, lastDayLost = 0;
+	int odds[7] = {0}, strict[7] = {0};
+	for (uint64_t seed = 1; seed <= 600; ++seed) {
+		Game g = fresh(seed);
+		const int project = static_cast<int>(seed % 3);
+		CHECK(g.apply(act(ACT_SELECT_PROJECT, 0, 0, project)));
+		CHECK(said(g, "The evaluator for this one reads the code"));
+		CHECK(!g.canHack(0) && !g.apply(act(ACT_HACK, 0, 0)));   // nothing done on it yet
+		CHECK(!g.apply(act(ACT_HACK, 0, 2)) && !g.apply(act(ACT_HACK, 0, -1)));
+			size_t told = 0;
+		// Fix one bug, leave the other a progress short, hack that.
+		const int first = g.hiddenBy(0) == 1 ? 1 : 0, second = 1 - first;
+		for (int i = 0; i < 8 && !g.encounter().bugs[first].fixed; ++i)
+			g.apply(act(ACT_COMMAND, category(g, first), first));
+		if (g.encounter().bugs[second].fixed || !toLast(g, second)) continue;
+		for (size_t i = 0; i < g.log().size(); ++i) // the price comes before the offer, once
+			told += g.log()[i].text.find("a dirty hack covers it") != std::string::npos;
+		CHECK(told == 1);
+		const int day = g.day(), cmds = g.encounter().commandsRun;
+		CHECK(g.apply(act(ACT_HACK, 0, second)));
+		CHECK(g.day() == day && g.encounter().commandsRun == cmds);
+		CHECK(g.encounter().bugs[second].fixed && g.hackPending() && g.record().hacks == 1);
+		CHECK(!g.encounter().bonusOpen);                         // it gives up the bonus
+		CHECK(!g.apply(act(ACT_HACK, 0, second)));               // one a project
+		odds[g.hackOdds(project)]++;
+		Game again = g;                                          // the outcome is already settled
+		CHECK(g.apply(act(ACT_EVALUATE)));
+		CHECK(again.apply(act(ACT_EVALUATE)) && again.phase() == g.phase() && again.day() == g.day());
+		if (g.encounter().passed) {
+			through++;
+			CHECK(g.day() == day && g.record().gradePerProject[0] == 100 && g.record().hacksCaught == 0);
+			continue;
+		}
+		caught++;
+		strict[g.hackOdds(project)]++;
+		CHECK(g.day() == day + 1 && g.record().daysFailed == 1 && g.record().hacksCaught == 1);
+		if (g.runOver()) continue;
+		const BugState &b = g.encounter().bugs[second];
+		CHECK(!b.fixed && !b.hacked && b.revealed && g.needFor(second) - b.progress == 1);
+		CHECK(!g.canHack(second));
+		CHECK(g.apply(act(ACT_COMMAND, category(g, second), second)));
+		CHECK(b.fixed && !g.encounter().bonusOpen);
+		if (g.phase() == PHASE_ENCOUNTER) {
+			CHECK(g.apply(act(ACT_EVALUATE)) && g.encounter().passed);
+			CHECK(g.day() == day + 2);                           // caught costs two days in all
+		}
+	}
+	CHECK(through > 100 && caught > 100);
+	for (int o = 2; o <= 4; ++o) { // the odds on screen are the odds dealt
+		CHECK(odds[o] > 60);
+		CHECK(std::abs(6.0 * strict[o] / odds[o] - o) < 1.0);
+	}
+
+	// Out of days on the last project, one progress short: the hack is the
+	// last chance, and being caught is the end.
+	for (uint64_t seed = 1; seed <= 400; ++seed) {
+		Game g = fresh(seed);
+		while (g.phase() != PHASE_BLACKHOLE && g.projectsRemaining().size() > 1) {
+			if (g.phase() == PHASE_UPGRADE) g.apply(act(ACT_UPGRADE, 0, 0, 0, g.stats().level[0] < 3 ? 0 : 1));
+			else if (g.phase() == PHASE_PROJECT_SELECT) g.apply(act(ACT_SELECT_PROJECT, 0, 0, g.projectsRemaining()[0]));
+			else { fixBoard(g); g.apply(act(ACT_EVALUATE)); }
+		}
+		if (g.phase() == PHASE_UPGRADE) g.apply(act(ACT_UPGRADE, 0, 0, 0, g.stats().level[1] < 3 ? 1 : 2));
+		if (g.runOver()) continue;
+		g.apply(act(ACT_SELECT_PROJECT, 0, 0, g.projectsRemaining()[0]));
+		const int first = g.hiddenBy(0) == 1 ? 1 : 0, second = 1 - first;
+		for (int i = 0; i < 8 && g.phase() == PHASE_ENCOUNTER && !g.encounter().bugs[first].fixed; ++i)
+			g.apply(act(ACT_COMMAND, category(g, first), first));
+		if (g.runOver() || g.encounter().bugs[second].fixed || !toLast(g, second)) continue;
+		while (g.day() < g.deadline()) g.apply(act(ACT_EVALUATE)); // burn what is left
+		CHECK(g.phase() == PHASE_ENCOUNTER && !g.lost());
+		CHECK(!g.apply(act(ACT_COMMAND, category(g, second), second)));
+		Game early = g;
+		CHECK(early.apply(act(ACT_EVALUATE)) && early.phase() == PHASE_BLACKHOLE);
+		CHECK(g.apply(act(ACT_HACK, 0, second)) && g.phase() == PHASE_ENCOUNTER);
+		CHECK(g.apply(act(ACT_EVALUATE)) && g.runOver() && g.day() == g.deadline());
+		(g.record().cleared ? lastDay : lastDayLost)++;
+	}
+	CHECK(lastDay > 5 && lastDayLost > 5);
+
+	Config off;
+	off.hacks = false;
+	Game n = fresh(3, off);
+	n.apply(act(ACT_SELECT_PROJECT));
+	CHECK(!toLast(n, 0) && !toLast(n, 1));
 }
 
 static void testSaves() {
@@ -514,6 +618,7 @@ int main() {
 	testTraits();
 	testValgrindHint();
 	testLostRun();
+	testHack();
 	testSaves();
 	std::printf("unit: %d checks, %d failed\n", g_checks, g_fails);
 	return g_fails ? 1 : 0;
