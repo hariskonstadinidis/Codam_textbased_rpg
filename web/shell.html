@@ -482,11 +482,11 @@ SOFTWARE.
         var b = document.createElement('button');
         b.codamId = id;
         b.className = t[3] * t[4] > st.cols * st.rows / 2 ? 'hot all' : 'hot'; b.tabIndex = -1;
-        b.dataset.key = t[0]; b.setAttribute('aria-label', t[0] === '?' ? 'type your login' : t[0]);
+        b.dataset.key = t[0]; b.setAttribute('aria-label', t[0] !== '?' ? t[0] : st.phase === 'login' ? 'type your login' : 'what the commands do');
         place(b, t, st);
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
         b.addEventListener('click', function () {
-          if (t[0] === '?') { nameEl.focus(); return; }
+          if (t[0] === '?' && st.phase === 'login') { nameEl.focus(); return; }
           nameEl.blur();
           Module._codam_click(CODES[t[0]] || t[0].charCodeAt(0));
         });

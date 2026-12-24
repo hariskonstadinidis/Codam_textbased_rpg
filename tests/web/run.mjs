@@ -110,7 +110,7 @@ class Browser {
     const prof = this.prof = path.join(OUT, 'profile-' + process.pid + '-' + seq++);
     fs.rmSync(prof, { recursive: true, force: true });
     this.proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof,
-      '--no-first-run', '--no-default-browser-check', '--use-angle=default', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader',  // GPU if there is one
+      '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',  // the same everywhere; CHROME_FLAGS can ask for a GPU
       '--disable-background-networking', '--disable-component-update', ...EXTRA, 'about:blank'], { stdio: 'ignore' });
     let target;
     for (let i = 0; i < 100 && !target; i++) {
@@ -543,6 +543,11 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
       if (await find('p') || !await find('v')) bad.push('the open project does not come back');
       await sleep(400);
     }
+    await sleep(1500);                       // let the output finish typing
+    await go('?');
+    await b.save('tips');
+    if ((await b.hook()).phase !== 'encounter') bad.push('asking about the commands leaves the project');
+    await go('?');
     await b.save('open');
     if ((await b.hook()).day !== 0) bad.push('looking around cost a day');
     check('browser', !bad.length, `${view.name} milestone folder opens a project`, bad.join('; '));

@@ -543,6 +543,9 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 					Action a; a.kind = ACT_HACK; a.bug = ui.hackTarget();
 					ui.doAction(a);
 					return;
+				} else if (c == '?') {
+					ui.tips = !ui.tips;
+					ui.skipReveal();
 				} else if (c == 'e') {
 					Action a; a.kind = ACT_EVALUATE;
 					ui.doAction(a);

@@ -109,6 +109,19 @@ inline void drawConsole(Ui &ui, const Rect &r) {
 		const char *skip = ui.narrow() ? " tap to skip " : " [space] skip ";
 		gr.text(r.x + r.w - CellGrid::visualWidth(skip) - 1, r.y, skip, CS_DIM);
 		ui.hit(r, "Space");
+	} else {
+		const std::string tip = ui.tips ? " [?] output " : ui.narrow() ? " [?] commands " : " [?] what the commands do ";
+		const int w = CellGrid::visualWidth(tip);
+		gr.text(r.x + r.w - w - 1, r.y, tip, CS_DIM);
+		ui.hit(r.x + r.w - w - 2, r.y, w + 2, 1, "?");
+		if (ui.tips) {
+			const Rect in{r.x, r.y + 1, r.w, r.h - 1};
+			int y = in.y;
+			for (int t = 0; t < TOOL_COUNT && y < r.y + r.h; ++t)
+				y = para(gr, in, y, std::string(toolCommand(t)) + ": " + (!ui.narrow() ? toolTooltip(t)
+				         : t == TOOL_VALGRIND ? "check memory, and if the other bug is Memory" : toolLabel(t)), CS_NORMAL);
+			return;
+		}
 	}
 	const int innerH = r.h - 1, innerW = textWidth(r.w);
 
@@ -976,9 +989,8 @@ inline void drawBlackhole(Ui &ui) {
 	y += slim ? 0 : 1;
 	const EncounterState &e = ui.game.encounter();
 	if (e.project >= 0 && !e.passed) y = drawLeftovers(ui, Rect{r.x, y, w, 0});
-	say(fmt(slim ? "best without hacks: day %d" : "best possible line without hacks: day %d", rr.perfectDays) +
-	    (slim ? "" : fmt(".  Runs %d, cleared %d, blackholed %d.", ui.rec.runs, ui.rec.clears,
-	                     ui.rec.blackholed)), CS_DIM);
+	if (!slim) say(fmt("Runs %d, cleared %d, blackholed %d.", ui.rec.runs, ui.rec.clears,
+	                   ui.rec.blackholed), CS_DIM);
 	const int bw = std::min(32, gr.cols() - 2);
 	button(ui, Rect{(gr.cols() - bw) / 2, std::min(y + (slim ? 0 : 1), gr.rows() - 3), bw, 3},
 	       "[R] run it again", "r", true);

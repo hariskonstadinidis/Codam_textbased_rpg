@@ -21,7 +21,8 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
 - Iteration 16: linked bugs, an optional bonus part (125/125, earns make -j) and
   symptoms that match the project's advertised mix.
 - Iteration 17: the dirty hack (`D`). The overhaul plan's combat was modelled and
-  not built: it misses its own pass mark.
+  not built as written: it misses its own pass mark. With three numbers changed it
+  passes in the model (TUNING.md); whether to build that is the user's call.
 
 ## Next steps
 1. Verifier: update `tests/web/run.mjs` for the new layout using
@@ -30,8 +31,8 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
    speed up `fast` (about 49s, target 20s), and add unit tests for `apply`
    range checks, `loadSave` reset, `applyRun` outcome, `freshSeed` and
    `lastEvaluation`.
-2. Native `--script` replays do not exit, even with `--frames`; cause unknown.
-   They open a real window, so always run them with a timeout.
+2. Native `--script --frames` replays exit under Xvfb (30 and 200 frames); the
+   old hang has not come back.
 3. Look at settings, readme and blackhole in the green build at both sizes;
    check phone login typing, landscape phones, and listen to the sounds.
 4. Run `eval.sh full`, then audit rounds until 3 in a row are clean.

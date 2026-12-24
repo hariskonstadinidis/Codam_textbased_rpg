@@ -647,6 +647,20 @@ without the choice being closer; "per action" halves the mark to match. Three
 actions a day "reaches" 44% that way. The game as shipped has 10.6% and about
 40% ties. **Not built.**
 
+A second version of the document gives every bug an attack (above, 1 bug in 5
+had none). Solved again, n = 20 000 as written, 6 000 for the others:
+
+| rules, every bug attacks | DECISION | per action | ties |
+| --- | --- | --- | --- |
+| as written (health 3, base 1, match +1) | 12.4 | 8.5 | 62.3 |
+| health 4, strace names nothing | 24.6 | 15.2 | 44.5 |
+| health 4, wrong command does 0, right one 2 | 23.4 | 17.6 | 24.0 |
+
+So the numbers written down miss the mark, but `baseFix = 0`,
+`matchBonusFix = 2`, `defaultBugHp = 4` passes it, with fewer ties than the
+shipped game. For a player who knows every type it stays 0. This is a model of
+one project; a whole run, win rates and people have not been tried.
+
 **Dirty hack** (`Config::hacks`), from the same document, built with a change:
 once per project a bug with one progress to go can be covered for no day. It
 gives up the bonus part, and the evaluator reads the code 1 time in 3, 1 in 2 or

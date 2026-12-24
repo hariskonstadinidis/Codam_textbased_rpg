@@ -61,6 +61,7 @@ struct Ui {
 	int  icon      = 1; // the selected one on the desktop
 	int  menu      = 0; // the open menu, counted from 1
 	int  menuPos   = 0;
+	bool tips      = false; // the terminal explains its commands
 	int  lockedFolder = 0; // the milestone just refused, 0 for none
 
 	// presentation
@@ -177,6 +178,7 @@ struct Ui {
 		if (game.day() != before) bump(a.kind == ACT_COMMAND ? 3.0f : 5.0f);
 		if (game.phase() == PHASE_BLACKHOLE) bump(14.0f);
 		lockedFolder = 0;
+		tips = false;
 		if (a.kind == ACT_SELECT_PROJECT) { // a new board: aim at a bug that can be worked on
 			zoom_ = still() ? 0.0f : 1.0f;
 			zoomFrom = cards[a.project];
