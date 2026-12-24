@@ -3,7 +3,7 @@
 Start here in a new session, then read `PLAN.md` and `program.md`.
 
 ## State
-- Phase 0 done: evaluator (`eval.sh fast|full`), tests, `codam-play`, CI file.
+- Phase 0 done: evaluator (`eval.sh fast|full`), tests, `codam-play`.
 - Phase 1, round 1 in progress. Merged into `dev`: Verifier, Engine, Content.
   `eval.sh fast` passes there (862,488 setups cleared, balance in band).
 - Interface merged too: green screen inside the terminal machine, OS desktop,
