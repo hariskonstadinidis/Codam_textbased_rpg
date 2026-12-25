@@ -23,7 +23,7 @@ namespace codam {
 // OS (mail at the briefing, projects, terminal, skills) follows the game phase.
 // APP_DESK is the bare desktop: no window open.  Phones do not have one.
 enum App { APP_NONE, APP_DESK, APP_MAIL, APP_README, APP_SETTINGS, APP_RECORDS,
-           APP_INTRA, APP_TERMINAL, APP_SKILLS };
+           APP_INTRA, APP_TERMINAL, APP_SKILLS, APP_LOCKER };
 
 struct Rect { int x, y, w, h; };
 
@@ -61,6 +61,9 @@ struct Ui {
 	int  icon      = 1; // the selected one on the desktop
 	int  menu      = 0; // the open menu, counted from 1
 	int  menuPos   = 0;
+	int  gearPos   = 0; // the item selected in the gear locker
+	std::string gearSays; // what the last purchase or change did
+	int  gearForced = -1; // --gear: this loadout, whatever the save says
 	bool tips      = false; // the terminal explains its commands
 	int  lockedFolder = 0; // the milestone just refused, 0 for none
 
@@ -146,8 +149,33 @@ struct Ui {
 	void bump(float mag) { if (!still()) shake_ = std::max(shake_, mag); }
 
 	// --- actions ----------------------------------------------------------
+	Loadout loadout() const { return gearForced >= 0 ? Loadout(static_cast<uint32_t>(gearForced)) : loadoutOf(rec); }
+	// The locker is open between runs only: gear is chosen before a run is played.
+	bool canGear() const {
+		const Phase p = game.phase();
+		return !cfg.newCombat && (p == PHASE_MILESTONE_START || p == PHASE_RUN_SUMMARY || p == PHASE_BLACKHOLE);
+	}
+	bool newGear() const { return !cfg.newCombat && canAffordAnyEquipment(rec); }
+
+	// Buys the selected item, or puts it on or off.
+	void useGear() {
+		const EquipmentDefinition &d = equipmentDef(gearPos);
+		if (buyEquipment(rec, gearPos)) gearSays = std::string("Yours, and equipped: ") + d.shortName + ".";
+		else if (toggleEquipment(rec, gearPos))
+			gearSays = std::string(d.shortName) + (loadoutOf(rec).has(gearPos) ? " is on." : " is off.");
+		else {
+			gearSays = "You need " + std::to_string(d.cost - rec.evalPoints) + " more EP. Every run pays, lost ones too.";
+			return;
+		}
+		storeSave(loginBuf, rec, saveGame());
+		if (game.phase() != PHASE_MILESTONE_START) return;
+		game.startRun(loginBuf, seed, cfg, loadout()); // the same run, with this gear
+		game.dismissBoot();
+		skipReveal();
+	}
+
 	void startRun() {
-		game.startRun(loginBuf, seed, cfg);
+		game.startRun(loginBuf, seed, cfg, loadout());
 		logShown_ = 0;
 		revealCol_ = 0;
 		targetBug = 0;

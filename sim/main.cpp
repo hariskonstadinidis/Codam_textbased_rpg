@@ -714,12 +714,13 @@ struct Stats {
 	// Lv3 ever actually chosen, or does spreading to two different skills
 	// always win? See GAME_DESIGN_AUDIT.md, trait 4.
 	long long upgradeRuns = 0, upgradeStacked = 0;
+	long long epSum = 0; // Eval Points paid out
 };
 
-static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
+static void runOne(StratId s, uint64_t seed, const Config &cfg, const Loadout &gear, Stats &st,
                    bool measureTurns) {
 	Game g;
-	g.startRun("jdoe", seed, cfg);
+	g.startRun("jdoe", seed, cfg, gear);
 	g.dismissBoot();
 	g.beginMilestone();
 	Rng rng(mixSeed(seed, 0xC0DA));
@@ -815,6 +816,7 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, Stats &st,
 	st.hacks += g.record().hacks;
 	st.hacksCaught += g.record().hacksCaught;
 	st.runs++;
+	st.epSum += g.record().epEarned;
 	if (cfg.newCombat && g.redeals() == g.dealTries()) st.undealt++;
 	st.perfectSum += g.perfectDays();
 	if (g.record().cheatSeen) st.cheats++;
@@ -866,6 +868,7 @@ static void merge(Stats &a, const Stats &b) {
 		a.turnsEsc2ByRate[k] += b.turnsEsc2ByRate[k];
 		a.tieEsc2ByRate[k]   += b.tieEsc2ByRate[k];
 	}
+	a.epSum += b.epSum;
 	a.upgradeRuns += b.upgradeRuns; a.upgradeStacked += b.upgradeStacked;
 }
 
@@ -874,14 +877,14 @@ static uint64_t seedFor(uint64_t offset, int i) {
 }
 
 static Stats runMany(StratId s, const Config &cfg, int n, uint64_t offset, int jobs,
-                     bool measureTurns) {
+                     bool measureTurns, const Loadout &gear = Loadout()) {
 	const int chunks = (n + kChunk - 1) / kChunk;
 	std::vector<Stats> part(static_cast<size_t>(chunks > 0 ? chunks : 0));
 	std::atomic<int> next(0);
 	auto work = [&]() {
 		for (int c = next++; c < chunks; c = next++)
 			for (int i = c * kChunk; i < std::min(n, (c + 1) * kChunk); ++i)
-				runOne(s, seedFor(offset, i), cfg, part[static_cast<size_t>(c)], measureTurns);
+				runOne(s, seedFor(offset, i), cfg, gear, part[static_cast<size_t>(c)], measureTurns);
 	};
 	std::vector<std::thread> pool;
 	for (int j = 1; j < jobs; ++j) pool.emplace_back(work);
@@ -959,6 +962,34 @@ static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
 	return ok;
 }
 
+// ---------------------------------------------------------------------------
+//  --gear-curve: what each piece adds, bought in order of price.  Nothing may
+//  make anybody win less, and with all of it everybody who tries wins.
+// ---------------------------------------------------------------------------
+
+static bool runGearCurve(const Config &cfg, int n, uint64_t offset, int jobs) {
+	static const StratId kWho[] = {S_LAY, S_LAYEXPERT, S_CODER, S_CODEEXPERT};
+	bool ok = true;
+	double was[4] = {0, 0, 0, 0};
+	std::printf("gear curve n=%d\n", n);
+	for (int k = 0; k <= EQ_COUNT; ++k) {
+		const Loadout gear((1u << k) - 1);
+		std::printf("  0x%02x %-15s", gear.mask, k ? equipmentDef(k - 1).shortName : "no gear");
+		double ep = 0;
+		for (int w = 0; w < 4; ++w) {
+			const Stats st = runMany(kWho[w], cfg, n, offset, jobs, false, gear);
+			const double win = 100.0 * st.wins / st.runs;
+			if (kWho[w] == S_LAYEXPERT) ep = static_cast<double>(st.epSum) / st.runs;
+			ok = ok && win >= was[w] && (k < EQ_COUNT || win >= 99.5);
+			was[w] = win;
+			std::printf("  %s %6.2f%%", kStratName[kWho[w]], win);
+		}
+		std::printf("  ep %.1f\n", ep);
+	}
+	std::printf("  %s\n", ok ? "ok" : "NOT A CURVE");
+	return ok;
+}
+
 static void report(const char *name, const Stats &s, const Config &cfg) {
 	const double winRate = s.runs ? 100.0 * s.wins / s.runs : 0.0;
 	std::printf("  %-11s win %5.1f%%   ", name, winRate);
@@ -980,6 +1011,8 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 		}
 		std::printf("\n");
 	}
+
+	if (s.epSum) std::printf("               ep avg %.1f a run\n", static_cast<double>(s.epSum) / s.runs);
 
 	long long tot = s.toolUse[0] + s.toolUse[1] + s.toolUse[2];
 	if (tot) {
@@ -1052,12 +1085,12 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 //  Do the choices the game offers actually change anything?
 // ---------------------------------------------------------------------------
 
-static void reportDecisionWeight(const Config &cfg, int n, uint64_t offset) {
+static void reportDecisionWeight(const Config &cfg, const Loadout &gear, int n, uint64_t offset) {
 	int orderMatters = 0, upgradeMatters = 0, both = 0;
 	int perfectHist[32] = {0};
 	for (int i = 0; i < n; ++i) {
 		Game g;
-		g.startRun("jdoe", seedFor(offset, i), cfg);
+		g.startRun("jdoe", seedFor(offset, i), cfg, gear);
 		unsigned full = 0;
 		for (int p = 0; p < milestone1ProjectCount(); ++p) full |= (1u << p);
 
@@ -1109,6 +1142,8 @@ int main(int argc, char **argv) {
 	bool gate = false;
 	int jobs = 1;
 	uint64_t offset = 0;
+	Loadout gear;
+	bool curve = false;
 
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
@@ -1135,6 +1170,8 @@ int main(int argc, char **argv) {
 		else if (a == "--quiet")                    quiet = true;
 		else if (a == "--dump" && i + 1 < argc)     dumpSeed = std::atoll(argv[++i]);
 		else if (a == "--upgrades" && i + 1 < argc) cfg.upgradesOffered = std::atoi(argv[++i]);
+		else if (a == "--gear" && i + 1 < argc)     gear = Loadout(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0)));
+		else if (a == "--gear-curve")               curve = true;
 		else if (a == "--gate")                     gate = true;
 		else if (a == "--jobs" && i + 1 < argc)     jobs = std::max(1, std::atoi(argv[++i]));
 		else if (a == "--seed-offset" && i + 1 < argc)
@@ -1145,13 +1182,14 @@ int main(int argc, char **argv) {
 		}
 	}
 
+	if (curve) return runGearCurve(cfg, n, offset, jobs) ? 0 : 1;
 	if (gate) return runGate(cfg, n, offset, jobs) ? 0 : 1;
 
 	if (dumpSeed >= 0) {
 		// What a given seed actually deals, for authoring and for scripting
 		// the game under test.
 		Game g;
-		g.startRun("jdoe", static_cast<uint64_t>(dumpSeed), cfg);
+		g.startRun("jdoe", static_cast<uint64_t>(dumpSeed), cfg, gear);
 		static const char *kRead[] = {"plain", "technical", "AMBIGUOUS"};
 		std::printf("seed %lld   start skill %s   perfect line %d days\n",
 		            dumpSeed, categoryName(g.startingSkill()), g.perfectDays());
@@ -1173,7 +1211,7 @@ int main(int argc, char **argv) {
 		std::printf("deadline=%-3d telegraphs=%d cap=%d  ",
 		            cfg.milestoneDeadline, cfg.telegraphs ? 1 : 0, cfg.escalationCap);
 		for (int s = 0; s < S_COUNT; ++s) {
-			const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, false);
+			const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, false, gear);
 			std::printf("%s %5.1f%%  ", kStratName[s], 100.0 * st.wins / st.runs);
 		}
 		std::printf("\n");
@@ -1189,11 +1227,11 @@ int main(int argc, char **argv) {
 
 	for (int s = 0; s < S_COUNT; ++s) {
 		if (!only.empty() && only.find(std::string(",") + kStratName[s] + ",") == std::string::npos) continue;
-		const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, true);
+		const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, true, gear);
 		report(kStratName[s], st, cfg);
 		std::printf("\n");
 	}
 
-	if (!cfg.newCombat && only.empty()) reportDecisionWeight(cfg, std::min(n, 4000), offset);
+	if (!cfg.newCombat && only.empty()) reportDecisionWeight(cfg, gear, std::min(n, 4000), offset);
 	return 0;
 }

@@ -1,7 +1,9 @@
 #include "save.h"
+#include "content.h"
 
 #include "rng.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -95,8 +97,13 @@ bool loadSave(const std::string &user, SaveRecord &out, const std::string &game)
 		else if (key == "best_score") out.bestScore  = std::atoi(val);
 		else if (key == "best_grade") out.bestGrade  = std::atoi(val);
 		else if (key == "cheat_seen") out.cheatSeen  = std::atoi(val) != 0;
+		else if (key == "eval_points")   out.evalPoints    = std::max(0, std::atoi(val));
+		else if (key == "ep_earned")     out.totalEpEarned = std::max(0, std::atoi(val));
+		else if (key == "gear_owned")    out.gearOwned     = static_cast<uint32_t>(std::atoi(val)) & Loadout::ALL;
+		else if (key == "gear_equipped") out.gearEquipped  = static_cast<uint32_t>(std::atoi(val)) & Loadout::ALL;
 		else if (key == "last_login") out.lastLogin  = std::string(val).substr(0, 63);
 	}
+	out.gearEquipped &= out.gearOwned;
 	return true;
 }
 
@@ -104,9 +111,11 @@ bool storeSave(const std::string &user, const SaveRecord &rec, const std::string
 	char text[512];
 	std::snprintf(text, sizeof(text),
 	              "runs=%d\nclears=%d\nblackholed=%d\nbest_score=%d\n"
-	              "best_grade=%d\ncheat_seen=%d\nlast_login=%.63s\n",
+	              "best_grade=%d\ncheat_seen=%d\neval_points=%d\nep_earned=%d\n"
+	              "gear_owned=%u\ngear_equipped=%u\nlast_login=%.63s\n",
 	              rec.runs, rec.clears, rec.blackholed, rec.bestScore,
-	              rec.bestGrade, rec.cheatSeen ? 1 : 0, rec.lastLogin.c_str());
+	              rec.bestGrade, rec.cheatSeen ? 1 : 0, rec.evalPoints, rec.totalEpEarned,
+	              rec.gearOwned, rec.gearEquipped, rec.lastLogin.c_str());
 #if defined(PLATFORM_WEB)
 	codamStorageSet(storageKey(user, game).c_str(), text);
 #endif
@@ -132,6 +141,8 @@ RunOutcome applyRun(SaveRecord &rec, const RunRecord &run) {
 	if (run.blackholed) rec.blackholed++;
 	if (run.bestGrade > rec.bestGrade) rec.bestGrade = run.bestGrade;
 	if (run.cheatSeen) rec.cheatSeen = true;
+	rec.evalPoints    += run.epEarned;
+	rec.totalEpEarned += run.epEarned;
 
 	char buf[64];
 	const std::time_t t = std::time(nullptr);
@@ -144,6 +155,31 @@ RunOutcome applyRun(SaveRecord &rec, const RunRecord &run) {
 	std::strftime(buf, sizeof(buf), "%a %b %e %H:%M:%S", &tmv);
 	rec.lastLogin = buf;
 	return o;
+}
+
+Loadout loadoutOf(const SaveRecord &rec) { return Loadout(rec.gearOwned & rec.gearEquipped); }
+
+bool ownsEquipment(const SaveRecord &rec, int eq) { return Loadout(rec.gearOwned).has(eq); }
+
+bool buyEquipment(SaveRecord &rec, int eq) {
+	if (eq < 0 || eq >= EQ_COUNT || ownsEquipment(rec, eq)) return false;
+	if (rec.evalPoints < equipmentDef(eq).cost) return false;
+	rec.evalPoints   -= equipmentDef(eq).cost;
+	rec.gearOwned    |= 1u << eq;
+	rec.gearEquipped |= 1u << eq;
+	return true;
+}
+
+bool toggleEquipment(SaveRecord &rec, int eq) {
+	if (!ownsEquipment(rec, eq)) return false;
+	rec.gearEquipped ^= 1u << eq;
+	return true;
+}
+
+bool canAffordAnyEquipment(const SaveRecord &rec) {
+	for (int i = 0; i < EQ_COUNT; ++i)
+		if (!ownsEquipment(rec, i) && rec.evalPoints >= equipmentDef(i).cost) return true;
+	return false;
 }
 
 uint64_t freshSeed() {

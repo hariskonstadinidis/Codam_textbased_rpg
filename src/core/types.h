@@ -120,6 +120,31 @@ struct ToolDefinition {
 	const char *tooltip;
 };
 
+// --- Gear --------------------------------------------------------------------
+
+// Bought with Eval Points and kept between runs.  The order is the bit order in
+// save files: only ever add at the end.
+enum EquipmentId { EQ_COFFEE, EQ_DUCK, EQ_HEADPHONES, EQ_ZSHRC, EQ_MONITOR, EQ_SANITIZER, EQ_COUNT };
+
+struct EquipmentDefinition {
+	EquipmentId id;
+	const char *slot;
+	const char *name;
+	const char *shortName; // where a phone has no room for the name
+	int         cost;
+	const char *effect;
+	const char *brief;     // the effect in 25 characters
+	const char *flavor;
+};
+
+struct Loadout {
+	static const uint32_t ALL = (1u << EQ_COUNT) - 1;
+	uint32_t mask;
+	explicit Loadout(uint32_t m = 0) : mask(m & ALL) {}
+	bool has(int eq) const { return eq >= 0 && eq < EQ_COUNT && ((mask >> eq) & 1u); }
+	int  count() const { int n = 0; for (int i = 0; i < EQ_COUNT; ++i) n += has(i); return n; }
+};
+
 // --- Runtime state -----------------------------------------------------------
 
 struct BugState {
@@ -148,6 +173,7 @@ struct EncounterState {
 	int      commandsRun   = 0;   // zero when EVALUATE is pressed => the -42 gag
 	int      wrongCommands = 0;   // zero at pass => 125/125
 	int      daysSpent     = 0;
+	bool     freeMissUsed  = false; // Second Monitor: spent in this project
 	bool     passed        = false;
 	int      grade         = 0;
 	bool     cheated       = false;
@@ -184,6 +210,8 @@ struct RunRecord {
 	int         bonusParts  = 0;
 	int         hacks       = 0;
 	int         hacksCaught = 0;
+	int         bugsFixed   = 0;     // for real, the bonus part's too
+	int         epEarned    = 0;     // set when the run ends
 	bool        gaveUp      = false; // ended by the player once it was lost
 };
 

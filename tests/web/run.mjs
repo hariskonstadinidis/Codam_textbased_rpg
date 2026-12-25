@@ -445,9 +445,14 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     await login(b, method, 'jdoe');
     const offered = async () => (await b.hook()).targets.some(t => t.name === 'x');
     const bad = [];
-    await press(b, method, step('1', 20, 8)); await press(b, method, step('v', 13, 32));
-    if (await offered()) bad.push('offers to end a run that can still be won');
-    for (let i = 0; i < 12 && !await offered(); i++) await press(b, method, step('e', 91, 32));
+    // On 6 boards in 100 these presses only lose the run on its very last day, so
+    // there is nothing left to end: deal again.  Five in a row is not luck.
+    for (let deal = 0; deal < 5 && !await offered(); deal++) {
+      if (deal) { await sleep(900); await press(b, method, step('r', 46, 23)); await sleep(500); }
+      await press(b, method, step('1', 20, 8)); await press(b, method, step('v', 13, 32));
+      if (await offered()) bad.push('offers to end a run that can still be won');
+      for (let i = 0; i < 12 && !await offered() && await b.phase() === 'encounter'; i++) await press(b, method, step('e', 91, 32));
+    }
     await b.save('lost');
     if (!await offered() || await b.phase() !== 'encounter') bad.push('a lost run is not offered an end');
     const day = (await b.hook()).day;
@@ -567,6 +572,63 @@ add('browser', 'desktop-desk', DESKTOP, async b => {
   if (await b.phase() !== 'select') bad.push('Enter in the mail does not go on to the projects');
   check('browser', !bad.length, 'desktop opens one thing at a time', bad.join('; '));
 });
+
+// Eval Points and gear: today's game only, and only between runs.
+for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
+  add('browser', `${view.name}-gear`, view, async b => {
+    const bad = [], find = async n => (await b.hook()).targets.find(t => t.name === n);
+    const go = async n => {
+      const t = await find(n);
+      if (!t) { bad.push(`nothing to click for ${n}`); return; }
+      const at = [t.x + t.w / 2, t.y + t.h / 2];
+      await (method === 'touch' ? b.tap(...at) : b.click(...at));
+      await sleep(250);
+    };
+    const key = `codam.save.${COMBAT ? 'new-combat-' : ''}student`;
+    const saved = () => b.ev(`Object.fromEntries((localStorage['${key}']||'').trim().split('\\n').map(l=>l.split('=')))`);
+    const untilOver = async () => {
+      for (let i = 0; i < 16 && await b.phase() === 'encounter'; i++) await press(b, method, step('e', 91, 32));
+      await sleep(900);
+    };
+    // Somebody who has played before, with enough for the mug and no more.
+    await b.load(method);
+    await b.ev(`localStorage['${key}']='runs=1\\nblackholed=1\\neval_points=20\\nep_earned=20\\nlast_login=Mon\\n'`);
+    await b.load(method);
+    for (let i = 0; i < 6 && await b.phase() !== 'milestone'; i++) { await press(b, method, step('Enter', 33, 20)); await sleep(300); }
+    if (COMBAT) {
+      if (await find('g')) bad.push('the new combat has a gear locker');
+      return check('browser', !bad.length, `${view.name} has no gear locker`, bad.join('; '));
+    }
+    await go('g'); await b.save('locker');
+    await go('6'); await go('Enter');
+    let now = await saved();
+    if (now.eval_points !== '20' || (now.gear_owned || '0') !== '0') bad.push('the dearest item can be had for 20 EP');
+    await go('1'); await go('Enter'); await b.save('bought');
+    now = await saved();
+    if (now.gear_owned !== '1' || now.gear_equipped !== '1' || now.eval_points !== '5') bad.push(`after buying the mug: ${JSON.stringify(now)}`);
+    await go('Enter');
+    if ((await saved()).gear_equipped !== '0') bad.push('it cannot be taken off');
+    await go('Enter'); await go('Esc');
+    if (!view.mobile) await go('i');
+    await go('Enter');
+    if (await b.phase() !== 'select' || await find('g')) bad.push('the locker is still open once the run has started');
+    await go('1'); await untilOver();        // nothing was run: that evaluation is free
+    if (await b.phase() !== 'encounter') bad.push('an evaluation with no command run cost a day');
+    await press(b, method, step('v', 13, 32)); await untilOver();
+    if (await b.phase() !== 'blackhole' || (await b.hook()).day !== 13) bad.push(`with the mug a lost run ends on day ${(await b.hook()).day}, not 13`);
+    await go('g'); await b.save('after');
+    if (!await find('6')) bad.push('the locker does not open after a lost run');
+    await go('Esc');
+    if (!await find('r') || await find('6')) bad.push('closing it does not go back');
+    await go('r');
+    // A won run pays 3 a bug, 10 a project, 20 for the milestone, 4 a day left.
+    const had = +(await saved()).eval_points;
+    for (const s of winSteps((await b.hook()).seed)) await press(b, method, s);
+    await sleep(900); await b.save('paid');
+    const due = 6 * 3 + 3 * 10 + 20 + 4 * (13 - (await b.hook()).day), paid = +(await saved()).eval_points - had;
+    if (await b.phase() !== 'summary' || paid !== due) bad.push(`a won run paid ${paid} EP, not ${due} (on ${await b.phase()})`);
+    check('browser', !bad.length, `${view.name} Eval Points buy gear that works`, bad.join('; '));
+  });
 
 // After a reload, does the login screen (or hook) know about an earlier run?
 async function recordShown(b, name) {

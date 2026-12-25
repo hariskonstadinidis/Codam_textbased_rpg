@@ -59,7 +59,10 @@ int main(int argc, char **argv) {
 		const int skill = (g_run % 2) ? 60 + rng.roll(40) : 0; // % of guided moves
 
 		Game g;
-		g.startRun("jdoe", rng.next(), cfg);
+		const uint64_t seed = rng.next();
+		// Every other pair of runs has gear, any mix of it.
+		const Loadout gear(g_run % 4 < 2 ? 0 : static_cast<uint32_t>(Rng(mixSeed(seed, 0x6EA2)).roll(1 << EQ_COUNT)));
+		g.startRun("jdoe", seed, cfg, gear);
 		int step = 0;
 		bool wasLost = false;
 		g.dismissBoot();
@@ -105,7 +108,7 @@ int main(int argc, char **argv) {
 			          milestone1ProjectCount());
 			for (int b = 0; b < g.openBugs(); ++b) {
 				const BugState &bs = g.encounter().bugs[b];
-				INVARIANT(bs.extra >= 0 && bs.extra <= cfg.escalationCap);
+				INVARIANT(bs.extra >= 0 && bs.extra <= g.escalationCap());
 				INVARIANT(bs.fixed == (bs.progress >= g.needFor(b)));
 				INVARIANT(!bs.hacked || (bs.fixed && g.encounter().hackUsed));
 				INVARIANT(!g.encounter().hackUsed || !g.encounter().bonusOpen);
@@ -117,6 +120,8 @@ int main(int argc, char **argv) {
 			if (g.log().size() > 200) g.clearLog();
 		}
 		steps += step;
+		INVARIANT(g.record().epEarned >= g.record().bugsFixed * cfg.epPerBug + g.record().projectsDone * cfg.epPerProject);
+		INVARIANT(g.record().bugsFixed <= 3 * cfg.bugsPerBoard + 3);
 		INVARIANT(g.record().daysFixing + g.record().daysRuling + g.record().daysFailed == g.record().days);
 		if (g.record().cleared) {
 			wins++;

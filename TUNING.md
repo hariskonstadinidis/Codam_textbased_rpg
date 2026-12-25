@@ -737,6 +737,43 @@ and runs random moves. It found two faults before release: the best line ignored
 that Lv3 names bugs in advance, and a command stolen after the last one was
 forgiven, so a run called lost could come back.
 
+## Iteration 19 — Eval Points and gear
+
+The user's spec: every run, won or lost, pays Eval Points, and those buy six
+permanent pieces of equipment. This ends the rule that nothing carries over
+between runs (`GAME_DESIGN_AUDIT.md` advised against a second currency; the user
+decided otherwise). It is in today's game only: the new combat has no spreading
+and counts commands, so half of the gear would mean nothing there.
+
+**A run is dealt without the gear, and the gear goes on afterwards.** The same
+seed is the same run whatever is worn, so gear only ever helps, buying it never
+changes a board the player is about to open, and the fairness proof covers every
+loadout. With no gear the simulator's output is the same line for line as before
+(3 000 runs, every strategy).
+
+`codam-sim --gear-curve -n 5000`, win % with the gear bought in order of price:
+
+| mask | gear | lay | lay-expert | coder | coder-expert | asked for (same order) | EP a run (lay-expert) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `0x00` | no gear | 47.70 | 73.74 | 81.10 | 93.70 | 42 / 70 / 75 / 96 | 63.1 |
+| `0x01` | +Coffee Mug | 75.10 | 92.52 | 96.24 | 99.40 | 66 / 91 / 84 / 100 | 76.5 |
+| `0x03` | +Rubber Duck | 82.92 | 95.74 | 97.12 | 99.52 | 75 / 96 / 85 / 100 | 79.2 |
+| `0x07` | +Headphones | 89.24 | 96.86 | 99.30 | 99.82 | 87 / 98 / 98 / 100 | 80.0 |
+| `0x0f` | +.zshrc | 99.14 | 99.68 | 99.98 | 100.00 | 99 / 100 / 100 / 100 | 88.6 |
+| `0x1f` | +Second Monitor | 99.94 | 99.98 | 100.00 | 100.00 | 100 / 100 / 100 / 100 | 91.9 |
+| `0x3f` | +Sanitizer | 100.00 | 100.00 | 100.00 | 100.00 | 100 / 100 / 100 / 100 | 100.0 |
+
+The players without a plan start higher than the spec expected because the game
+has changed since its numbers were taken; from the second item on it is close.
+The simulated players do not know about the free first miss, so the Second
+Monitor is worth a little more than it shows.
+
+**What to watch.** All six cost 280 EP and a careful player earns 60 to 90 a run,
+so everything is bought after about four runs, and from `.zshrc` on hardly any
+run is lost. If that is too soon, raise the costs or lower the pay in
+`tunables.h` and `content.cpp`. A personal best with gear counts the same as one
+without.
+
 ## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool
@@ -819,5 +856,4 @@ no deadline retune was needed this time.)
   `gdb` disabled against it) but is **not** in milestone 1. The disabled-tool
   rule is implemented and enforced by the engine rather than being a stub.
 - **No audio.** Listed in §9; not started. Named here rather than pretended.
-- **No mid-run saving, no meta-progression.** Per §13. The save file is a
-  record only.
+- **No mid-run saving.** Per §13. Meta-progression was cut too, until iteration 19.

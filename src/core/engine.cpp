@@ -42,8 +42,10 @@ std::string Game::named(const char *fmt) const {
 //  Run setup
 // ---------------------------------------------------------------------------
 
-void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
+void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg,
+                    const Loadout &loadout) {
 	cfg_    = cfg;
+	loadout_ = Loadout(); // put on once the run is dealt
 	seed_   = seed;
 	rng_    = Rng(seed);
 	user_   = user;
@@ -65,6 +67,7 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 	// You already survived the Piscine.  One skill is sharp. (spec 5)
 	startingSkill_ = Rng(mixSeed(seed, 0xB0D1)).roll(CAT_COUNT);
 	stats_.level[startingSkill_] = 2;
+	secondStartingSkill_ = -1;
 
 	remaining_.clear();
 	for (int p = 0; p < milestone1ProjectCount(); ++p) remaining_.push_back(p);
@@ -99,6 +102,13 @@ void Game::startRun(const std::string &user, uint64_t seed, const Config &cfg) {
 		const bool fits = (cfg_.newCombat ? line(stats_, all, cfg_.upgradesOffered, false, hasBonus())
 		                                  : bestLine(stats_, all, cfg_.upgradesOffered)) <= cfg_.milestoneDeadline;
 		if (fits || redeals_ == dealTries()) break;
+	}
+	// The gear goes on last.  The same seed is the same run with or without it,
+	// and every run can be won without any: gear only ever helps.
+	if (!cfg_.newCombat) loadout_ = loadout;
+	if (loadout_.has(EQ_ZSHRC)) {
+		secondStartingSkill_ = (startingSkill_ + 1 + Rng(mixSeed(seed, 0xA11A5)).roll(CAT_COUNT - 1)) % CAT_COUNT;
+		stats_.level[secondStartingSkill_] = 2;
 	}
 	computePerfectLine();
 	if (cfg_.newCombat) computeLeast();
@@ -153,7 +163,12 @@ void Game::beginMilestone() { if (phase_ == PHASE_MILESTONE_START) phase_ = PHAS
 
 int Game::progressFor(int category) const {
 	if (cfg_.newCombat) return cfg_.hitRight + (stats_.level[category] >= 2 ? cfg_.skillHit : 0);
-	return stats_.level[category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
+	return gainAt(stats_.level[category]);
+}
+
+int Game::gainAt(int level) const {
+	return (level >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1) +
+	       (loadout_.has(EQ_SANITIZER) ? cfg_.sanitizerBonusProgress : 0);
 }
 
 // Fewest command-days to clear a board, knowing every category, playing the
@@ -175,7 +190,7 @@ int Game::searchIdeal(std::vector<int> n, std::vector<int> e, const std::vector<
 	memo[key] = kBigNumber;
 
 	int best = kBigNumber;
-	const int cap = cfg_.escalationCap;
+	const int cap = escalationCap();
 	for (size_t i = 0; i < n.size(); ++i) {
 		if (n[i] <= 0) continue;
 		std::vector<int> nn = n, ne = e;
@@ -208,7 +223,7 @@ int Game::idealDaysFor(int project, const PlayerStats &st) const {
 	for (int i = 0; i < nb; ++i) {
 		const BugDefinition &bd = bugDef(drawn_[project][i]);
 		if (projectDef(project).toolDisabled[bd.category]) return kBigNumber;
-		gain[i]    = st.level[bd.category] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
+		gain[i]    = gainAt(st.level[bd.category]);
 		escRate[i] = traits_[project][i].rate;
 		need[i]    = traits_[project][i].need;
 		link[i]    = traits_[project][i].link;
@@ -218,7 +233,7 @@ int Game::idealDaysFor(int project, const PlayerStats &st) const {
 	// [0, escalationCap].  Keeping the memo sized to the board in play (not a
 	// fixed worst case) is what keeps this cheap even though it is now
 	// generic over board size.
-	const int nBucket = 8, eBucket = cfg_.escalationCap + 1;
+	const int nBucket = 8, eBucket = escalationCap() + 1;
 	size_t memoSize = 1;
 	for (int i = 0; i < nb; ++i) memoSize *= static_cast<size_t>(nBucket) * static_cast<size_t>(eBucket);
 	std::vector<int> memo(memoSize, -1);
@@ -227,7 +242,7 @@ int Game::idealDaysFor(int project, const PlayerStats &st) const {
 
 int Game::bonusDaysFor(int project, const PlayerStats &st) const {
 	const int cat = bugDef(drawn_[project][cfg_.bugsPerBoard]).category;
-	const int gain = st.level[cat] >= 2 ? cfg_.progressAtLv2 : cfg_.progressAtLv1;
+	const int gain = gainAt(st.level[cat]);
 	return (cfg_.progressToFix + gain - 1) / gain * cfg_.commandCost;
 }
 
@@ -307,6 +322,7 @@ void Game::openEncounter(int project) {
 		     ST_NORMAL);
 	}
 	applyLv3Passive();
+	applyDuckPassive();
 	phase_ = PHASE_ENCOUNTER;
 	lastActionStart_ = 0;
 }
@@ -331,6 +347,23 @@ void Game::applyLv3Passive() {
 			emit(std::string(categoryTag(c)) + " sweep clean -- nothing in this project.",
 			     ST_DIM);
 	}
+}
+
+// The Rubber Duck: one wrong type less on bug 1.  Which one is settled by the seed.
+void Game::applyDuckPassive() {
+	BugState &b = enc_.bugs[0];
+	if (!loadout_.has(EQ_DUCK) || b.revealed) return;
+	const int cat = bugDef(b.def).category;
+	std::vector<int> wrong;
+	for (int c = 0; c < CAT_COUNT; ++c) if (c != cat && !b.ruledOut[c]) wrong.push_back(c);
+	if (wrong.empty()) return;
+	const int out = wrong[Rng(mixSeed(seed_, 0xD0C0 + static_cast<uint64_t>(enc_.project) * 0x9E37))
+	                      .roll(static_cast<int>(wrong.size()))];
+	b.ruledOut[out] = true;
+	deduceCategories(b);
+	std::string line = std::string("[gear] Rubber Duck: bug 1 is not ") + categoryTag(out);
+	if (b.revealed) line += std::string(", so it is ") + categoryTag(cat);
+	emit(line + ".", ST_BRIGHT);
 }
 
 void Game::deduceCategories(BugState &b) {
@@ -365,8 +398,8 @@ void Game::escalateOthers(int spared) {
 		if (i == spared) continue;
 		BugState &b = enc_.bugs[i];
 		if (b.fixed) continue;
-		if (!b.traits.rate || b.extra >= cfg_.escalationCap) continue;
-		const int worse = std::min(b.traits.rate, cfg_.escalationCap - b.extra);
+		if (!b.traits.rate || b.extra >= escalationCap()) continue;
+		const int worse = std::min(b.traits.rate, escalationCap() - b.extra);
 		b.extra += worse;
 		record_.spreadWork += worse;
 		char line[192];
@@ -383,6 +416,7 @@ void Game::progressBug(int bug, int gain) {
 	b.progress += gain;
 	if (b.progress < needOf(b)) return;
 	b.fixed = b.revealed = true;
+	if (!b.hacked) record_.bugsFixed++;
 	if (!b.hacked) emit("   FIXED: " + std::string(bugDef(b.def).onFix), ST_BRIGHT);
 	if (b.traits.link != LINK_HELPS) return;
 	for (int i = 0; i < enc_.bugCount; ++i) {
@@ -523,7 +557,7 @@ std::vector<Action> Game::legalActions() const {
 	} else if (phase_ == PHASE_ENCOUNTER) {
 		// Out of days: the only reachable states here are the last project
 		// with its board clear, where passing is free, or one hack from it.
-		if (day_ < cfg_.milestoneDeadline) {
+		if (day_ < deadline()) {
 			const ProjectDefinition &pd = projectDef(enc_.project);
 			for (int b = 0; b < openBugs(); ++b) {
 				if (enc_.bugs[b].fixed) continue;
@@ -567,7 +601,7 @@ bool Game::apply(const Action &a) {
 			if (a.tool < 0 || a.tool >= TOOL_COUNT) return false;
 			if (a.bug < 0 || a.bug >= openBugs() || enc_.bugs[a.bug].fixed) return false;
 			if (projectDef(enc_.project).toolDisabled[a.tool]) return false;
-			if (day_ >= cfg_.milestoneDeadline) return false;
+			if (day_ >= deadline()) return false;
 			if (cfg_.newCombat) doStrike(a.tool, a.bug);
 			else                doCommand(a.tool, a.bug);
 			return true;
@@ -605,7 +639,8 @@ void Game::doCommand(int tool, int bugIndex) {
 	const int cat = toolCategory(tool);
 
 	const bool bonus = bugIndex == enc_.bugCount;
-	const int  cost = firstFree_ && enc_.commandsRun == 0 ? 0 : cfg_.commandCost;
+	const bool freeMiss = bd.category != cat && freeMissReady();
+	const int  cost = freeMiss || (firstFree_ && enc_.commandsRun == 0) ? 0 : cfg_.commandCost;
 	day_ += cost;
 	enc_.daysSpent += cost;
 	enc_.commandsRun++;
@@ -658,7 +693,12 @@ void Game::doCommand(int tool, int bugIndex) {
 	}
 
 	if (tool == TOOL_VALGRIND && cfg_.valgrindHints) hintAtOthers(bugIndex);
-	escalateOthers(bugIndex);
+	if (freeMiss) {
+		enc_.freeMissUsed = true;
+		emit("[gear] Second Monitor: dead end caught early -- 0 days lost.", ST_BRIGHT);
+	} else {
+		escalateOthers(bugIndex);
+	}
 
 	if (bonus && b.fixed) {
 		record_.bonusParts++;
@@ -717,7 +757,7 @@ int Game::minDaysLeft() const {
 		if (firstFree_ && enc_.commandsRun == 0) days = std::max(0, days - cfg_.commandCost);
 		if (cfg_.hacks && !enc_.hackUsed) days = std::max(0, days - cfg_.commandCost);
 	}
-	const int gain = std::max(cfg_.progressAtLv1, cfg_.progressAtLv2);
+	const int gain = std::max(gainAt(1), gainAt(2));
 	const int bug = (cfg_.progressToFix + gain - 1) / gain * cfg_.commandCost;
 	// A hack can take one more day off each project still to open.
 	const int hack = cfg_.hacks ? cfg_.commandCost : 0;
@@ -875,14 +915,25 @@ bool Game::canStillFinish() const {
 void Game::checkDeadline() {
 	if (record_.cleared || phase_ == PHASE_BLACKHOLE) return;
 	if (remaining_.empty()) return;
-	if (day_ < cfg_.milestoneDeadline) return;
+	if (day_ < deadline()) return;
 	if (!overrun_ && canStillFinish()) return;
 	blackhole();
+}
+
+// A lost run pays too: for the bugs and the projects it did get done.
+void Game::payEvalPoints() {
+	if (cfg_.newCombat) return;
+	int ep = record_.bugsFixed * cfg_.epPerBug + record_.projectsDone * cfg_.epPerProject;
+	for (int i = 0; i < record_.projectsDone; ++i)
+		if (record_.gradePerProject[i] >= cfg_.gradeFullClear) ep += cfg_.epBonus125;
+	if (record_.cleared) ep += cfg_.epClearBonus + std::max(0, daysLeft()) * cfg_.epPerUnusedDay;
+	record_.epEarned = ep;
 }
 
 void Game::blackhole() {
 	record_.blackholed = true;
 	record_.days = day_;
+	payEvalPoints();
 	emitRule();
 	emit(record_.gaveUp ? "You stopped fighting the deadline." : "The deadline passed.", ST_ACCENT);
 	emit(user_ + " has been absorbed by the Black Hole.", ST_ACCENT);
@@ -892,9 +943,10 @@ void Game::blackhole() {
 void Game::finishRun() {
 	record_.cleared = true;
 	record_.days = day_;
+	payEvalPoints();
 	emitRule();
 	emit("Milestone 1 cleared.", ST_BRIGHT);
-	emit("You are still a student. " + std::to_string(cfg_.milestoneDeadline - record_.days) +
+	emit("You are still a student. " + std::to_string(deadline() - record_.days) +
 	     (cfg_.newCombat ? " command(s) to spare." : " day(s) to spare."), ST_NORMAL);
 	phase_ = PHASE_RUN_SUMMARY;
 }

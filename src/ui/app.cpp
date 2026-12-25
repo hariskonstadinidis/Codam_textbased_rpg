@@ -384,6 +384,37 @@ static std::vector<Keys> gatherKeys(Ui &ui, const std::string &script,
 	return out;
 }
 
+// The gear locker.  Returns true if the press was used up.
+static bool handleLocker(Ui &ui, const Keys &k, char c) {
+	if (ui.app != APP_LOCKER) {
+		if (c != 'g' || !ui.canGear()) return false;
+		ui.app = APP_LOCKER;
+		ui.gearSays.clear();
+		return true;
+	}
+	const int across = ui.narrow() ? 1 : 2;
+	int to = ui.gearPos;
+	if (c >= '1' && c < '1' + EQ_COUNT) to = c - '1';
+	else if (k.up)    to -= across;
+	else if (k.down)  to += across;
+	else if (k.left)  to -= 1;
+	else if (k.right) to += 1;
+	else if (k.enter || k.space) { ui.useGear(); return true; }
+	else if (c == 'g' || k.escape) { ui.app = behind(ui); return true; }
+	else if (c == 'r') {
+		if (ui.game.phase() != PHASE_MILESTONE_START) { ui.runAgain(); return true; }
+		ui.app = APP_NONE;
+		ui.game.beginMilestone();
+		return true;
+	}
+	else return false;
+	if (to >= 0 && to < EQ_COUNT && to != ui.gearPos) {
+		ui.gearPos = to;
+		ui.gearSays.clear();
+	}
+	return true;
+}
+
 // The keys that belong to the desktop rather than to the run.  Returns true if
 // the press was used up.
 static bool handleDesktop(Ui &ui, const Keys &k) {
@@ -392,6 +423,7 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 	const char c = k.chars.empty() ? 0 : static_cast<char>(::tolower(k.chars[0]));
 	if (c == 'm') { ui.set.reducedMotion = !ui.set.reducedMotion; ui.set.store(); return true; }
 	if (c == 'n') { ui.set.muted = !ui.set.muted; ui.set.store(); return true; }
+	if (!ui.menu && handleLocker(ui, k, c)) return true;
 	if (!hasDesktop(p)) return false;
 	const bool wide = !ui.narrow();
 	if (c == 'x' && ui.game.lost()) { // from any window
@@ -418,9 +450,9 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 		if (c && c == kMenus[i].key[0]) { ui.menu = i + 1; ui.menuPos = 0; return true; }
 	if (wide && ui.app == APP_DESK) { // the bare desktop: pick an icon
 		if (k.up && ui.icon >= 2)                       ui.icon -= 2;
-		else if (k.down && ui.icon + 2 < APP_TOTAL)     ui.icon += 2;
+		else if (k.down && ui.icon + 2 < appTotal(ui))     ui.icon += 2;
 		else if (k.left && ui.icon % 2)                 --ui.icon;
-		else if (k.right && !(ui.icon % 2) && ui.icon + 1 < APP_TOTAL) ++ui.icon;
+		else if (k.right && !(ui.icon % 2) && ui.icon + 1 < appTotal(ui)) ++ui.icon;
 		else if (k.enter) {
 			openApp(ui, kApps[ui.icon].app);
 			return true; // opening it is all this press does
@@ -432,7 +464,7 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 		ui.app = APP_DESK;
 		return true;
 	}
-	for (int i = 0; i < APP_TOTAL; ++i) {
+	for (int i = 0; i < APP_ALL - 1; ++i) { // the locker has seen its key
 		if (c != kApps[i].key[0]) continue;
 		const App a = kApps[i].app;
 		// Choosing the program the run is in just brings it back.
@@ -617,9 +649,11 @@ static void press(AppRuntime &A, const Keys &k) {
 	Ui &ui = A.ui;
 	const Phase phase = ui.game.phase();
 	const size_t said = ui.game.log().size();
+	const uint32_t owned = ui.rec.gearOwned;
 	handleInput(ui, k, A.quit);
 
 	if (!k.clicked) A.speaker.hand(ui.set, k.enter || k.space || k.chars == " " ? BANK_WIDE : BANK_KEY);
+	if (phase != PHASE_LOGIN && ui.rec.gearOwned != owned) A.speaker.ui(ui.set, BANK_PASS);
 	if (ui.game.phase() != phase) {
 		if (ui.game.phase() == PHASE_BLACKHOLE) A.speaker.ui(ui.set, BANK_DOOM);
 		else if (phase == PHASE_ENCOUNTER)      A.speaker.ui(ui.set, BANK_PASS);
@@ -797,6 +831,7 @@ int runApp(int argc, char **argv) {
 		                                                ui.scripted = true;
 		                                                ui.forceStill = true; }
 		else if (a == "--deadline"   && i + 1 < argc) ui.cfg.milestoneDeadline = std::atoi(argv[++i]);
+		else if (a == "--gear"       && i + 1 < argc) ui.gearForced = static_cast<int>(std::strtoul(argv[++i], nullptr, 0) & Loadout::ALL);
 		else if (a == "--new-combat")                 ui.cfg = newCombatConfig();
 		else if (a == "--reduced-motion")             ui.forceStill = true;
 		else if (a == "--report")                     app.report = true;

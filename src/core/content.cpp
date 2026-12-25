@@ -640,6 +640,29 @@ static const ProjectDefinition kProjects[] = {
  "Evaluator: %s's VM does not survive a reboot. Fail."},
 };
 
+static const EquipmentDefinition kEquipment[EQ_COUNT] = {
+{EQ_COFFEE, "DRINK", "Cluster Coffee Mug", "Coffee Mug", 15,
+ "2 more days before the deadline.", "+2 days on the deadline",
+ "Tastes like 3 AM in the cluster. Buys you time before the Black Hole."},
+{EQ_DUCK, "DESK", "Rubber Duck", "Rubber Duck", 25,
+ "Rules out one wrong type on bug 1 of every project.", "Rules out 1 type on bug 1",
+ "Explain the symptom out loud. One suspect drops off the board."},
+{EQ_HEADPHONES, "AUDIO", "Noise-Cancelling Headphones", "Headphones", 35,
+ "A bug that spreads grows by 1 at most, not 2.", "Bugs spread by 1 at most",
+ "Blocks out the cluster panic so ignored bugs cap out faster."},
+{EQ_ZSHRC, "CONFIG", "Custom .zshrc Aliases", ".zshrc", 50,
+ "Start every run with a second skill at Lv2.", "A second skill at Lv2",
+ "Pre-baked flags for two tools. You walk into Milestone 1 dangerous."},
+{EQ_MONITOR, "DISPLAY", "Second Monitor", "Second Monitor", 65,
+ "The first wrong command in each project costs no day.", "First miss costs no day",
+ "Docs on the left, terminal on the right. First dead end is free."},
+{EQ_SANITIZER, "RIG", "Sanitizer Toolkit", "Sanitizer", 90,
+ "Every command that hits does 1 more progress.", "Every hit does 1 more",
+ "-fsanitize=address,undefined in your Makefile. Every hit cuts deeper."},
+};
+
+const EquipmentDefinition &equipmentDef(int index) { return kEquipment[index]; }
+
 const ProjectDefinition &projectDef(int index) { return kProjects[index]; }
 int                      projectCount()        { return 4; }
 int                      milestone1ProjectCount() { return 3; }

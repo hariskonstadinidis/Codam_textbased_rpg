@@ -47,6 +47,7 @@ You never type a command — commands are buttons, the terminal is for output.
 | `E` | book the evaluation |
 | `space` | skip the typewriter |
 | `M` | reduce motion (shake, scanlines, typing) |
+| `G` | the gear locker, before and after a run |
 | `R` `Q` | run it again / quit |
 
 Projects is a folder: the milestones are folders in it (only `milestone_1` is in
@@ -78,13 +79,35 @@ labels never give its category away. When the numbers on the screen show that a
 run can no longer be won, the game says so and `X` ends it. Losing shows what
 the bugs were and where the days went.
 
+## Eval Points and gear
+
+Every run pays Eval Points, also the ones that end in the black hole: 3 for a bug
+fixed (a hack pays nothing), 10 for a project passed, 5 more at 125/125, 20 for
+clearing the milestone and 4 for every day left over. They buy gear that stays:
+
+| gear | costs | does |
+| --- | --- | --- |
+| Cluster Coffee Mug | 15 | 2 more days |
+| Rubber Duck | 25 | rules out one wrong type on bug 1 of every project |
+| Noise-Cancelling Headphones | 35 | a spreading bug grows by 1 at most, not 2 |
+| Custom `.zshrc` Aliases | 50 | a second skill starts at Lv2 |
+| Second Monitor | 65 | the first wrong command in each project costs no day |
+| Sanitizer Toolkit | 90 | every hit does 1 more progress |
+
+The locker opens with `G` before a run and after one, not during. Buying puts a
+piece on; it can be taken off again for a harder run. Gear never changes what a
+run deals, only what you bring to it. Points and gear are kept per login. The
+separate version below has neither.
+
+## Who it is for
+
 **You do not need to know what valgrind is.** Half of the symptoms are written in
 everyday words that match the words on the buttons; the other half are technical
 or honestly ambiguous. Every category carries a text tag and a distinct shape,
 and a wrong command tells you what it eliminated. Knowing the tools saves you
 days; it is never required. That claim is [measured in simulation](TUNING.md): a
 modelled player who reads only the everyday symptoms, and plays the rest
-optimally, clears the milestone 72% of the time. It has not been tested on
+optimally, clears the milestone 72% of the time without any gear. It has not been tested on
 people.
 
 ## The separate version: new combat
@@ -134,6 +157,7 @@ interesting ones as flags so you can re-measure before committing to a change:
 
 ```
 ./codam-sim --deadline 12 --telegraphs 0 --bugs 3 --no-lv3 --no-hints
+./codam-sim --gear 0x07       # with the first three pieces of gear; --gear-curve for all
 ./codam-sim --dump 7          # what seed 7 actually deals
 ./codam --seed 7 --script '21gsse321gse111gve' --report
 ```

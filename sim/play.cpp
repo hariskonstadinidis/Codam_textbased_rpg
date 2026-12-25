@@ -148,8 +148,8 @@ static void screen(const Game &g) {
 				std::printf("\n");
 			}
 			if (!b.fixed && b.traits.rate && g.config().telegraphs) {
-				const bool capped = b.extra >= g.config().escalationCap;
-				const bool fast = b.traits.rate >= g.config().escalationCap;
+				const bool capped = b.extra >= g.escalationCap();
+				const bool fast = b.traits.rate >= g.escalationCap();
 				std::printf("    %s\n", capped ? "!! spreading -- as bad as it gets"
 				            : fast ? "!! spreads FAST if you work elsewhere"
 				                   : "!! spreads if you work elsewhere");

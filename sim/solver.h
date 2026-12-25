@@ -219,7 +219,7 @@ inline SolverSetup setupFor(const Game &g, bool readsSymptoms, bool trusts = fal
 		s.need[slot] = std::max(0, g.needFor(b) - e.bugs[b].progress);
 	}
 	for (int c = 0; c < CAT_COUNT; ++c) s.gain[c] = g.progressFor(c);
-	s.cap        = g.config().escalationCap;
+	s.cap        = g.escalationCap();
 	s.telegraphs = g.config().telegraphs;
 	s.hints      = g.config().valgrindHints;
 	return s;

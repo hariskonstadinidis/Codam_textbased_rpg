@@ -19,9 +19,9 @@ inline int drawDeadline(Ui &ui, const Rect &r, int y) {
 	const bool panic = g.daysLeft() <= 2;
 	const CellStyle st = panic ? CS_ACCENT : CS_DIM;
 	const bool slim = ui.narrow();
-	int x = gr.text(r.x, y, slim ? g.newCombat() ? (panic ? "!! " : "") : (panic ? "!! DAY " : "DAY ")
+	int x = gr.text(r.x, y, slim ? g.newCombat() ? (panic ? "!! " : "") : (panic ? "!! " : "DAY ")
 	                             : (panic ? "!! DEADLINE " : "DEADLINE "), st);
-	const int barW = std::min(g.deadline(), 16);
+	const int barW = std::min(g.deadline(), slim ? 11 : 16);
 	const int filled = std::min(barW, g.day() * barW / std::max(1, g.deadline()));
 	gr.bar(x, y, barW, filled, panic ? CS_ACCENT : CS_NORMAL, CS_GHOST);
 	x += barW + 1;
@@ -109,6 +109,37 @@ inline std::string combatTip(const Ui &ui, int t) {
 	if (t == TOOL_VALGRIND) return kind + (two ? "takes 1 shield or growth off both." : "takes 1 shield or growth off.");
 	if (t == TOOL_GDB)      return kind + (two ? "holds both bugs tonight." : "holds its bug tonight.");
 	return kind + (two ? "names every bug; on a named one, 2 on the other." : "names every bug; on a named one, 1 on the other.");
+}
+
+// The commands that start at Lv2: "gdb", or "gdb and strace" with .zshrc.
+inline std::string sharpTools(const Game &g) {
+	std::string s = toolCommand(g.startingSkill());
+	if (g.secondStartingSkill() >= 0) s += std::string(" and ") + toolCommand(g.secondStartingSkill());
+	return s;
+}
+
+// The gear of this run, for the briefing.  Empty without any.
+inline std::string gearList(const Game &g) {
+	static const char *const kWord[EQ_COUNT] = {"mug", "duck", "headphones", ".zshrc", "monitor", "sanitizer"};
+	std::string s;
+	for (int i = 0; i < EQ_COUNT; ++i)
+		if (g.loadout().has(i)) s += (s.empty() ? "Gear on: " : ", ") + std::string(kWord[i]);
+	return s.empty() ? s : s + ".";
+}
+
+inline std::string epLine(const Ui &ui) {
+	if (ui.narrow()) return fmt("+%d EP, balance %d EP.", ui.game.record().epEarned, ui.rec.evalPoints);
+	return fmt(ui.game.record().cleared ? "+%d EP earned. Balance: %d EP." : "+%d EP salvaged. Balance: %d EP.",
+	           ui.game.record().epEarned, ui.rec.evalPoints);
+}
+
+// "[R] run it again" with the way to the gear locker beside it, across `r`.
+inline void endButtons(Ui &ui, const Rect &r) {
+	if (!ui.canGear()) { button(ui, r, "[R] run it again", "r", true); return; }
+	const int half = r.w / 2;
+	const bool slim = half < 18;
+	button(ui, Rect{r.x, r.y, half, r.h}, slim ? "[R] again" : "[R] run it again", "r", true);
+	button(ui, Rect{r.x + half, r.y, r.w - half, r.h}, ui.newGear() ? "[G] new gear!" : slim ? "[G] gear" : "[G] gear locker", "g", ui.newGear());
 }
 
 // The log, typed out, newest at the bottom.
@@ -262,10 +293,13 @@ inline void drawMailDesk(Ui &ui, bool briefing) {
 	const int sk = g.startingSkill();
 	ui.text(x + 34, y, "TO      : " + ui.loginBuf, CS_NORMAL);
 	ui.text(x + 34, y + 1.05f, "SKILL   :", CS_NORMAL);
-	ui.text(x + 44, y + 1.05f, std::string(categoryTag(sk)) + " " + categoryName(sk) + " Lv2", CS_BRIGHT);
+	const int sk2 = g.secondStartingSkill();
+	ui.text(x + 44, y + 1.05f, std::string(categoryTag(sk)) + (sk2 >= 0 ? std::string(" and ") + categoryTag(sk2) + " Lv2"
+	        : std::string(" ") + categoryName(sk) + " Lv2"), CS_BRIGHT);
 	ui.line(r.x, y + 2.35f, r.x + r.w, y + 2.35f, CS_GHOST, true);
 	y += 2.65f;
-	ui.text(x, y, "Three projects. One deadline. You pick the order.", CS_NORMAL);
+	const std::string worn = gearList(g);
+	ui.text(x, y, worn.empty() ? "Three projects. One deadline. You pick the order." : worn, worn.empty() ? CS_NORMAL : CS_BRIGHT);
 	ui.text(x, y + 1.05f, "Each one hides " + bugsPhrase(g.config()) +
 	        (g.newCombat() ? ". Every night they strike back." : ". Every command costs a day."), CS_NORMAL);
 
@@ -299,7 +333,13 @@ inline void drawMailDesk(Ui &ui, bool briefing) {
 	const int gy = r.y + r.h - 1;
 	ui.area(mid - 13, gy - 0.12f, 26, 1.1f, CS_INVERT);
 	ui.text(mid - CellGrid::visualWidth(go) / 2.0f, gy - 0.08f, go, CS_INVERT);
-	ui.hit(static_cast<int>(mid) - 19, gy - 1, 38, 2, briefing ? "Enter" : "Esc");
+	const bool gear = ui.canGear();
+	ui.hit(static_cast<int>(mid) - (gear ? 14 : 19), gy - 1, gear ? 28 : 38, 2, briefing ? "Enter" : "Esc");
+	if (!gear) return;
+	const std::string locker = (ui.newGear() ? "[G] NEW GEAR! " : fmt("[G] GEAR %d/6  ", g.loadout().count())) + fmt("%d EP", ui.rec.evalPoints);
+	const float lx = end - CellGrid::visualWidth(locker);
+	ui.text(lx, gy - 0.08f, locker, CS_BRIGHT);
+	ui.hit(static_cast<int>(lx) - 1, gy - 1, static_cast<int>(end - lx) + 2, 2, "g");
 }
 
 // The briefing.  At the start of a run it is the activity; later it can be
@@ -317,7 +357,8 @@ inline void drawMail(Ui &ui, bool briefing) {
 	y = para(gr, r, y, "Subject: Milestone 1", CS_BRIGHT);
 	gr.hline(r.x, y, r.w, GL_HH, CS_NORMAL);
 	y += 1 + gap;
-	y = para(gr, r, y, "Three projects. One deadline. You pick the order.", CS_NORMAL);
+	const std::string worn = gearList(ui.game);
+	y = para(gr, r, y, worn.empty() ? "Three projects. One deadline. You pick the order." : worn, worn.empty() ? CS_NORMAL : CS_BRIGHT);
 	y = para(gr, r, y + gap, "Every project hides " + bugsPhrase(ui.game.config()) + " and shows you the symptoms. "
 	                         "Read them, then run the command that finds that kind of bug.",
 	         CS_NORMAL);
@@ -327,10 +368,14 @@ inline void drawMail(Ui &ui, bool briefing) {
 	y = para(gr, r, y + gap, "You have " + timeOf(ui.game, ui.game.deadline()) +
 	                         ". Clear all three or you blackhole.", CS_ACCENT);
 	const int sk = ui.game.startingSkill(), at = y + gap;
+	if (ui.game.secondStartingSkill() >= 0)
+		y = para(gr, r, at, "Your " + sharpTools(ui.game) + " start at Lv2: each kills its kind of bug in a single day.", CS_BRIGHT);
+	else {
 	y = para(gr, r, at, std::string("Your Piscine skill: ") + categoryTag(sk) + " " +
 	         categoryGlyph(sk) + " " + categoryName(sk) + " at Lv2. " + toolCommand(sk) +
 	         (combat ? " works harder on those." : " kills one of those in a single day."), CS_NORMAL);
 	gr.text(r.x + 20, at, categoryTag(sk), CS_BRIGHT); // the one word to remember
+	}
 	if (ui.rec.runs > 0) {
 		y = para(gr, r, y + gap, fmt("Runs: %d.  Cleared: %d.  Blackholed: %d.",
 		                             ui.rec.runs, ui.rec.clears, ui.rec.blackholed), CS_DIM);
@@ -339,7 +384,12 @@ inline void drawMail(Ui &ui, bool briefing) {
 			                       ui.rec.bestScore, ui.rec.bestGrade), CS_DIM);
 	}
 	const Rect b{r.x, std::min(y + gap, win.y + win.h - 3), std::min(r.w, 46), 3};
-	if (briefing) button(ui, b, "[enter] open projects", "Enter", true);
+	if (briefing && ui.canGear()) {
+		const int half = r.w / 2;
+		button(ui, Rect{r.x, b.y, r.w - half, 3}, "[enter] start", "Enter", true);
+		button(ui, Rect{r.x + r.w - half, b.y, half, 3}, ui.newGear() ? "new gear!" : "[G] gear", "g", ui.newGear());
+	}
+	else if (briefing) button(ui, b, "[enter] open projects", "Enter", true);
 	else          button(ui, b, "[esc] close", "Esc");
 }
 
@@ -414,7 +464,8 @@ inline void drawFolder(Ui &ui, bool pick) {
 	} else if (g.firstFree()) {
 		say = "make -j: first command free.";
 	} else if (rr.projectsDone == 0) {
-		say = std::string("Your ") + toolCommand(g.startingSkill()) + " starts at Lv2.";
+		const bool two = g.secondStartingSkill() >= 0;
+		say = "Your " + sharpTools(g) + (two ? " start at Lv2." : " starts at Lv2.");
 		if (wide) say += " Open the project you want to do first.";
 	} else if (!wide) {
 		say = "Open the next project.";
@@ -509,7 +560,8 @@ inline BugNote bugNote(const Ui &ui, int index, int iw) {
 	}
 	const Link link = b.traits.link;
 	const bool spreads = b.traits.rate && cfg.telegraphs;
-	const bool capped = b.extra >= cfg.escalationCap, fast = b.traits.rate >= cfg.escalationCap;
+	const bool capped = b.extra >= ui.game.escalationCap();
+	const bool fast = b.traits.rate >= cfg.escalationCap && ui.game.escalationCap() > 1; // headphones slow them all
 	if (spreads && link != LINK_NONE)
 		n.text = std::string(capped ? (iw >= 28 ? "!! at its worst, " : "!! worst, ")
 		                     : fast ? (iw >= 28 ? "!! spreads FAST, " : "!! FAST, ") : "!! spreads, ") +
@@ -712,6 +764,8 @@ inline void drawTerminal(Ui &ui) {
 	const bool full = fullScreen(ui);
 	const bool night = ui.narrow() && ui.game.newCombat(); // the title counts down to it
 	Rect r = full ? wholeScreen(ui, std::string("~/milestone_1/") + pd.id, aim)
+	       : ui.narrow() && ui.game.loadout().mask ? window(ui, windowRect(ui), std::string("~/") + pd.id,
+	                 ui.game.freeMissReady() ? std::string("free miss") : fmt("gear %d/6", ui.game.loadout().count()))
 	       : night ? window(ui, windowRect(ui), std::string("~/") + pd.id, fmt("night in %d", ui.game.untilNight()))
 	              : window(ui, windowRect(ui), std::string(ui.narrow() ? "terminal  ~/" : "Terminal  ~/") + pd.id,
 	                       ui.narrow() ? "" : aim, CS_BRIGHT);
@@ -802,6 +856,7 @@ inline void drawUpgrade(Ui &ui) {
 	y += drawVerdict(ui, Rect{r.x, y, r.w, ui.narrow() ? 8 : 6});
 	y = para(gr, r, y, ui.narrow() ? "Pick what you got better at."
 	         : ui.game.newCombat() ? "Pick what you got better at. A command at Lv2 works harder."
+	         : ui.game.loadout().has(EQ_SANITIZER) ? "Pick what you got better at. Lv2 hits harder, Lv3 names bugs for you."
 	         : "Pick what you got better at. Lv2 halves your time on those bugs.", CS_BRIGHT);
 
 	static const char *kNum[] = {"1", "2", "3"};
@@ -828,6 +883,8 @@ inline void drawUpgrade(Ui &ui) {
 		static const char *const kFurther[] = {"cleans both bugs", "holds both bugs", "does 2 on the other bug"};
 		const std::string effect = ui.game.newCombat() && lv + 1 == 2
 			? std::string(toolCommand(c)) + " does 3 work, not 2, and " + kFurther[c] + "."
+			: lv + 1 == 2 && ui.game.loadout().has(EQ_SANITIZER)
+			? std::string(toolCommand(c)) + fmt(" does %d progress a day, not %d.", ui.game.progressFor(c) + 1, ui.game.progressFor(c))
 			: !ui.narrow() // one line
 			? (lv + 1 == 2 ? std::string(toolCommand(c)) + " works twice as fast: one day per bug."
 			   : std::string(categoryTag(c)) + " bugs are named, or ruled out, before you start.")
@@ -892,14 +949,14 @@ inline void drawReport(Ui &ui) {
 		gr.text(w.x, y, pd.name, CS_NORMAL);
 		gr.text(w.x + c1, y, fmt("%d", r.daysPerProject[i]), CS_BRIGHT);
 		gr.text(w.x + c2, y, fmt("%d", r.perfectPerProject[i]), CS_DIM);
-		gr.text(w.x + c3, y, fmt("%d/125", r.gradePerProject[i]),
+		gr.text(w.x + c3, y, fmt(w.w < 32 ? "%d" : "%d/125", r.gradePerProject[i]),
 		        r.gradePerProject[i] >= 125 ? CS_BRIGHT : CS_NORMAL);
 		const int lost = r.daysPerProject[i] - r.perfectPerProject[i];
 		if (!slim)
 			gr.text(w.x + 43, y, lost > 0 ? timeOf(ui.game, lost) + " over the best" : "as fast as it gets", lost > 0 ? CS_DIM : CS_BRIGHT);
 		++y;
 		// A close call reads as a close call, not just a slower time.
-		if (r.maxExtraPerProject[i] >= ui.game.config().escalationCap &&
+		if (r.maxExtraPerProject[i] >= ui.game.escalationCap() &&
 		    ui.game.config().telegraphs)
 			y = para(gr, w, y, "!! a bug spread all the way", CS_ACCENT, 2);
 	}
@@ -910,6 +967,7 @@ inline void drawReport(Ui &ui) {
 	y = para(gr, w, y + 1, lost < 0 ? "Faster than honest work allows. " + dayStory(ui.game)
 	         : lost == 0 && !r.hacks ? std::string("That was the optimal line.")
 	         : dayStory(ui.game), CS_NORMAL);
+	if (!ui.game.newCombat()) y = para(gr, t, y, epLine(ui), CS_BRIGHT);
 	// The record already includes this run; the outcome says what it changed.
 	if (ui.outcome.beatBest)
 		y = para(gr, t, y, fmt(ui.game.newCombat() ? "New personal best: %d commands, was %d." : "New personal best: day %d, was day %d.", r.days,
@@ -923,8 +981,8 @@ inline void drawReport(Ui &ui) {
 
 	const int by = w.y + w.h - 3;
 	if (by - y > 3) drawVerdict(ui, Rect{w.x, y + 1, w.w, by - y - 1});
-	button(ui, Rect{w.x, by, std::min(w.w, 32), 3}, "[R] run it again", "r", true);
-	if (CAN_QUIT && !slim) button(ui, Rect{w.x + 34, by, 20, 3}, "[Q] quit", "q");
+	endButtons(ui, Rect{w.x, by, ui.canGear() ? std::min(w.w, 50) : std::min(w.w, 32), 3});
+	if (CAN_QUIT && !slim) button(ui, Rect{w.x + (ui.canGear() ? 52 : 34), by, ui.canGear() ? 16 : 20, 3}, "[Q] quit", "q");
 }
 
 inline void drawRecords(Ui &ui) {
@@ -937,6 +995,8 @@ inline void drawRecords(Ui &ui) {
 	y = para(gr, r, y, ui.rec.bestScore ? fmt(ui.game.newCombat() ? "best        %d commands" : "best        day %d", ui.rec.bestScore)
 	                                    : std::string("best        not yet"), CS_NORMAL);
 	y = para(gr, r, y, fmt("best grade  %d/125", ui.rec.bestGrade), CS_NORMAL);
+	if (!ui.game.newCombat())
+		y = para(gr, r, y, fmt("eval points %d, %d ever earned", ui.rec.evalPoints, ui.rec.totalEpEarned), CS_NORMAL);
 	y = para(gr, r, y + 1, ui.game.newCombat() ? "Score is the commands you needed. Lower is better." : "Score is the day you finished. Lower is better.", CS_DIM);
 	button(ui, Rect{r.x, y + 1, std::min(r.w, 36), 3}, "[esc] close", "Esc");
 }
@@ -972,9 +1032,6 @@ inline void drawReadme(Ui &ui) {
 	CellGrid &gr = ui.grid;
 	const Rect r = window(ui, windowRect(ui), ui.narrow() ? "readme.txt" : "Manual", "esc closes");
 	int y = r.y;
-	if (!ui.game.newCombat())
-	    y = para(gr, r, r.y, "You fight your projects with debugging commands, and your "
-	             "deadline is your health bar.", CS_BRIGHT);
 	const int gap = 1;
 	const bool combat = ui.game.newCombat();
 	if (combat) {
@@ -990,24 +1047,30 @@ inline void drawReadme(Ui &ui) {
 		y = para(gr, r, y, slim ? "2 work to go? Hack it, free. If seen, it is back."
 		         : "2 work to go, no shield? Hack it, free. If seen: a command, and it is back.", CS_NORMAL);
 	} else {
-		y = para(gr, r, y + 1, "Every project hides " + bugsPhrase(ui.game.config()) + ". Read the symptoms, run the "
-		         "command that finds that kind of bug, then book the evaluation. A command that "
-		         "finds nothing rules that kind out. valgrind also says if the other bug is Memory.",
-		         CS_NORMAL);
-		y = para(gr, r, y, "Both fixed: 100/100. The bonus part makes it 125, and the first one earns "
-		         "make -j: the first command in every later project is free.", CS_NORMAL);
-		y = para(gr, r, y, "One progress to go? Hack it for no day. If the evaluator reads the code, a "
-		         "day is lost and the bug is back.", CS_NORMAL);
+		const bool slim = ui.narrow();
+		y = para(gr, r, y, "You fight projects with commands. Your deadline is your health bar.", CS_BRIGHT);
+		const std::string bugs = "Every project hides " + bugsPhrase(ui.game.config()) + ". Read the symptoms, run the command that finds that ";
+		y = para(gr, r, y, bugs + (slim ? "kind, then evaluate. A miss rules a kind out."
+		         : "kind of bug, then book the evaluation. A command that "
+		           "finds nothing rules that kind out. valgrind also says if the other bug is Memory."), CS_NORMAL);
+		y = para(gr, r, y, slim ? "Both fixed: 100. Bonus part: 125 and make -j, a free first command later on."
+		         : "Both fixed: 100/100. The bonus part makes it 125, and the first one earns "
+		           "make -j: the first command in every later project is free.", CS_NORMAL);
+		y = para(gr, r, y, slim ? "One progress to go? Hack it, free. If seen: a day, and it is back."
+		         : "One progress to go? Hack it for no day. If the evaluator reads the code, a "
+		           "day is lost and the bug is back.", CS_NORMAL);
+		y = para(gr, r, y, slim ? "Every run pays Eval Points. Spend them on gear."
+		         : "Every run pays Eval Points, lost ones too. Spend them on [G] gear.", CS_NORMAL);
 	}
 	if (!ui.narrow()) {
-		y = para(gr, r, y + (combat ? 0 : 1), "[1][2] aim at a bug  [V] valgrind  [G] gdb  [S] strace  [D] hack", CS_DIM);
+		y = para(gr, r, y, "[1][2] aim at a bug  [V] valgrind  [G] gdb  [S] strace  [D] hack", CS_DIM);
 		y = para(gr, r, y, combat ? "[E] evaluate: passes a clean board, costs a command if a bug is left"
 		         : "[E] evaluate: passes a clean board, costs a day if a bug is left", CS_DIM);
 		y = para(gr, r, y, "[P] projects  [I] mail  [K] skills  [L] records  [Esc] close", CS_DIM);
-	} else if (!combat || r.h > 26) {
+	} else if (r.h > 26) {
 		y = para(gr, r, y + 1, "Tap a bug to aim at it, then tap a command.", CS_DIM);
 	}
-	y = para(gr, r, y + (ui.narrow() && (!combat || r.h > 26) ? gap : 0), kDisclaimer, CS_ACCENT);
+	y = para(gr, r, y + (ui.narrow() && r.h > 26 ? gap : 0), kDisclaimer, CS_ACCENT);
 	const int by = std::min(y + 1, r.y + r.h - 3);
 	button(ui, Rect{r.x, by, std::min(r.w, 36), 3}, "[esc] close", "Esc");
 }
@@ -1080,11 +1143,54 @@ inline void drawBlackhole(Ui &ui) {
 	y += slim ? 0 : 1;
 	const EncounterState &e = ui.game.encounter();
 	if (e.project >= 0 && !e.passed) y = drawLeftovers(ui, Rect{r.x, y, w, 0});
+	if (!ui.game.newCombat()) say(epLine(ui), CS_BRIGHT);
 	if (!slim) say(fmt("Runs %d, cleared %d, blackholed %d.", ui.rec.runs, ui.rec.clears,
 	                   ui.rec.blackholed), CS_DIM);
-	const int bw = std::min(32, gr.cols() - 2);
-	button(ui, Rect{(gr.cols() - bw) / 2, std::min(y + (slim ? 0 : 1), gr.rows() - 3), bw, 3},
-	       "[R] run it again", "r", true);
+	const int bw = std::min(ui.canGear() ? 50 : 32, gr.cols() - 2);
+	endButtons(ui, Rect{(gr.cols() - bw) / 2, std::min(y + (slim ? 0 : 1), gr.rows() - 3), bw, 3});
+}
+
+// --- gear locker -------------------------------------------------------------
+
+inline void drawLocker(Ui &ui) {
+	CellGrid &gr = ui.grid;
+	const bool slim = ui.narrow();
+	const Loadout on = loadoutOf(ui.rec);
+	const int have = ui.rec.evalPoints;
+	Rect at = windowRect(ui);
+	if (!slim && !hasDesktop(ui.game.phase())) at.x = (gr.cols() - at.w) / 2; // no icons beside it
+	const Rect r = window(ui, at, slim ? "gear locker" : "Gear locker",
+	                      slim ? fmt("%d EP  %d/6", have, on.count()) : fmt("%d EP | equipped %d/6", have, on.count()));
+	static const char *kNum[] = {"1", "2", "3", "4", "5", "6"};
+	const int across = slim ? 1 : 2, w = r.w / across, h = slim ? 3 : 4;
+	for (int i = 0; i < EQ_COUNT; ++i) {
+		const EquipmentDefinition &d = equipmentDef(i);
+		const bool owned = ownsEquipment(ui.rec, i), sel = i == ui.gearPos, can = !owned && have >= d.cost;
+		const Rect b{r.x + i % across * w, r.y + i / across * h, w, h};
+		const std::string state = on.has(i) ? (slim ? "ON" : "EQUIPPED") : owned ? (slim ? "OFF" : "OWNED (off)")
+		                        : can && slim ? fmt("BUY %d EP", d.cost) : fmt("%d EP", d.cost) + (can ? " [BUY]" : "");
+		ui.hit(b, kNum[i]);
+		gr.box(b.x, b.y, b.w, b.h, sel ? CS_BRIGHT : CS_GHOST, (sel ? "\xE2\x96\xB6 " : "") + (slim ? std::string(d.shortName) : fmt("[%d] ", i + 1) + d.slot),
+		       sel ? CS_BRIGHT : CS_NORMAL, state, on.has(i) || can ? CS_BRIGHT : CS_DIM);
+		if (!slim) gr.textClipped(b.x + 2, b.y + 1, b.w - 4, d.name, owned || can ? CS_BRIGHT : CS_NORMAL);
+		gr.textClipped(b.x + 2, b.y + h - 2, b.w - 4, d.brief, sel || owned ? CS_NORMAL : CS_DIM);
+	}
+	const EquipmentDefinition &d = equipmentDef(ui.gearPos);
+	const int by = r.y + r.h - 3;
+	int y = r.y + EQ_COUNT / across * h;
+	const Rect text{r.x, y, r.w, by - y};
+	y = para(gr, text, y, ui.gearSays.empty() ? d.effect : ui.gearSays, CS_BRIGHT);
+	std::vector<std::string> flavor;
+	CellGrid::wrap(d.flavor, textWidth(r.w), flavor);
+	if (static_cast<int>(flavor.size()) <= by - y) para(gr, text, y, d.flavor, CS_DIM); // whole or not at all
+
+	const bool owned = ownsEquipment(ui.rec, ui.gearPos), can = have >= d.cost;
+	const std::string act = owned ? (on.has(ui.gearPos) ? "take it off" : "put it on")
+	                      : can ? fmt("buy: %d EP", d.cost) : fmt("%d EP short", d.cost - have);
+	const int a = slim ? r.w / 2 : 26, c = slim ? r.w - a : 20;
+	button(ui, Rect{r.x, by, a, 3}, slim ? act : "[enter] " + act, "Enter", owned || can, !owned && !can);
+	if (!slim) button(ui, Rect{r.x + a, by, r.w - a - c, 3}, ui.game.phase() == PHASE_MILESTONE_START ? "[R] start run" : "[R] run it again", "r");
+	button(ui, Rect{r.x + r.w - c, by, c, 3}, "[esc] close", "Esc");
 }
 
 // ============================================================================
@@ -1108,7 +1214,8 @@ inline void compose(Ui &ui) {
 	const Phase p = ui.game.phase();
 	if (p == PHASE_LOGIN)     { drawLogin(ui);     return; }
 	if (p == PHASE_BOOT)      { drawBoot(ui);      return; }
-	if (p == PHASE_BLACKHOLE) { drawBlackhole(ui); return; }
+	const bool gone = p == PHASE_BLACKHOLE;
+	if (gone && ui.app != APP_LOCKER) { drawBlackhole(ui); return; }
 	if (ui.narrow()) { // no desktop, no menus
 		if (ui.app == APP_DESK) ui.app = APP_NONE;
 		ui.menu = 0;
@@ -1122,6 +1229,7 @@ inline void compose(Ui &ui) {
 		case APP_SKILLS:     drawSkillsInfo(ui);     break;
 		case APP_INTRA:      drawFolder(ui, false);  break;
 		case APP_TERMINAL:   drawIdle(ui);           break;
+		case APP_LOCKER:     drawLocker(ui);         break;
 		case APP_DESK:       break;
 		case APP_NONE:
 			switch (p) {
@@ -1133,6 +1241,7 @@ inline void compose(Ui &ui) {
 				default: break;
 			}
 	}
+	if (gone) return; // there is no desktop to go back to
 	if (ui.narrow()) { drawTaskbar(ui); return; }
 	if (ui.menu) { // a click beside an open menu closes it
 		ui.targets.clear();

@@ -188,6 +188,7 @@ fi
 start fairness "$B/fairness" --jobs "$SIM_JOBS" "${RULES[@]}"
 start unit unit_tests
 start balance "$B/codam-sim" --gate -n 20000 --jobs "$SIM_JOBS" "${RULES[@]}"
+[ ${#RULES[@]} -eq 0 ] && start gear "$B/codam-sim" --gear-curve -n 5000 --jobs "$SIM_JOBS"
 start unseen "$B/codam-sim" --gate -n 20000 --seed-offset $UNSEEN --jobs "$SIM_JOBS" "${RULES[@]}"
 start fuzz fuzz_shards
 wait
@@ -209,6 +210,11 @@ for n in balance unseen; do
 	row "$(verdict passed $n)" "$name" "$(head -1 "$LOG/$n")"
 	sed 1d "$LOG/$n" | sed 's/^/      /'
 done
+
+if [ ${#RULES[@]} -eq 0 ]; then
+	row "$(verdict passed gear)" "gear" "every piece helps, and all six win every run"
+	sed 1d "$LOG/gear" | sed 's/^/      /'
+fi
 
 engine_ok() { passed unit && passed fuzz; }
 FUZZ_DONE=$(awk '/^fuzz: runs/ { split($3, r, /\.\./); n += r[2] - r[1] + 1 } END { print n + 0 }' "$LOG/fuzz")
@@ -253,7 +259,7 @@ row MANUAL "blind playtest" "5 fresh agents via build/eval/codam-play (--session
 row MANUAL "stability" "3 all-green rounds in a row with no new P0/P1 (see results.tsv)"
 
 printf '\ntime: build %ss, web build %ss, checks %ss (' "$BUILD_S" "$WEB_S" $((SECONDS - T_WEB - WEB_S))
-for n in fairness unit balance unseen fuzz browser combat combatsan newbalance newunseen newbrowser; do
+for n in fairness unit balance gear unseen fuzz browser combat combatsan newbalance newunseen newbrowser; do
 	[ -f "$LOG/$n.s" ] && printf '%s %ss ' "$n" "$(cat "$LOG/$n.s")"
 done
 printf ')\nlogs: %s   screenshots: %s\n' "$LOG" "$B/web"

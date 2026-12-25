@@ -24,9 +24,9 @@ static Action act(ActionKind k, int tool = 0, int bug = 0, int project = 0, int 
 	return a;
 }
 
-static Game fresh(uint64_t seed, const Config &cfg = Config()) {
+static Game fresh(uint64_t seed, const Config &cfg = Config(), const Loadout &gear = Loadout()) {
 	Game g;
-	g.startRun("jdoe", seed, cfg);
+	g.startRun("jdoe", seed, cfg, gear);
 	g.dismissBoot();
 	g.beginMilestone();
 	return g;
@@ -607,6 +607,169 @@ static void testSaves() {
 	CHECK(!loadSave("unit_nobody", none));
 }
 
+static Loadout only(int eq) { return Loadout(1u << eq); }
+
+static void testGear() {
+	const Config cfg;
+	CHECK(Loadout(0xFFFFFFFFu).mask == Loadout::ALL && Loadout::ALL == 0x3F);
+	CHECK(Loadout(0x3F).count() == 6 && !Loadout().has(EQ_COFFEE) && !Loadout(0x3F).has(EQ_COUNT));
+	static const int kCost[EQ_COUNT] = {15, 25, 35, 50, 65, 90};
+	for (int i = 0; i < EQ_COUNT; ++i) {
+		CHECK(equipmentDef(i).id == i && equipmentDef(i).cost == kCost[i]);
+		CHECK(CellGrid::visualWidth(equipmentDef(i).brief) <= 25);   // a card on the smallest phone
+		CHECK(CellGrid::visualWidth(equipmentDef(i).flavor) <= 70);  // a line on a desk
+		CHECK(CellGrid::visualWidth(equipmentDef(i).name) <= 31);
+	}
+
+	// The same seed is the same run, whatever is worn, and never a longer one.
+	for (uint64_t s = 1; s <= 200; ++s) {
+		const Game bare = fresh(s);
+		for (uint32_t m = 1; m < 64; m = m * 2 + 1) {
+			const Game g = fresh(s, cfg, Loadout(m));
+			bool same = g.redeals() == bare.redeals() && g.startingSkill() == bare.startingSkill();
+			for (int p = 0; p < 3; ++p) {
+				same = same && g.hackOdds(p) == bare.hackOdds(p);
+				for (int b = 0; b < 3; ++b) same = same && g.drawnBug(p, b) == bare.drawnBug(p, b);
+				for (int b = 0; b < 2; ++b)
+					same = same && g.drawnTraits(p, b).need == bare.drawnTraits(p, b).need &&
+					       g.drawnTraits(p, b).rate == bare.drawnTraits(p, b).rate &&
+					       g.drawnTraits(p, b).link == bare.drawnTraits(p, b).link;
+			}
+			CHECK(same && g.perfectDays() <= bare.perfectDays());
+		}
+	}
+
+	Game g = fresh(5, cfg, only(EQ_COFFEE));
+	CHECK(g.deadline() == 13 && g.daysLeft() == 13 && fresh(5).deadline() == 11);
+	g.apply(act(ACT_SELECT_PROJECT));
+	g.apply(act(ACT_COMMAND, wrongTool(g, 0), 0));
+	while (g.phase() == PHASE_ENCOUNTER) g.apply(act(ACT_EVALUATE)); // the last two days are real
+	CHECK(g.phase() == PHASE_BLACKHOLE && g.day() == 13);
+
+	int ducked = 0, named = 0;
+	for (uint64_t s = 1; s <= 100; ++s) {
+		Game a = fresh(s, cfg, only(EQ_DUCK)), b = fresh(s, cfg, only(EQ_DUCK));
+		a.apply(act(ACT_SELECT_PROJECT)); b.apply(act(ACT_SELECT_PROJECT));
+		int out = 0;
+		for (int c = 0; c < CAT_COUNT; ++c) {
+			out += a.encounter().bugs[0].ruledOut[c];
+			CHECK(a.encounter().bugs[0].ruledOut[c] == b.encounter().bugs[0].ruledOut[c]);
+			CHECK(!a.encounter().bugs[1].ruledOut[c]);
+		}
+		CHECK(out == 1 && !a.encounter().bugs[0].ruledOut[category(a, 0)] && a.day() == 0);
+		++ducked;
+		// With Lv3 having ruled one out already, the duck settles it.
+		for (int p = 0; p < 2 && !a.runOver(); ++p) {
+			fixBoard(a); a.apply(act(ACT_EVALUATE));
+			if (a.phase() != PHASE_UPGRADE) break;
+			a.apply(act(ACT_UPGRADE, 0, 0, 0, a.startingSkill()));
+			if (a.phase() != PHASE_PROJECT_SELECT) break;
+			a.apply(act(ACT_SELECT_PROJECT, 0, 0, a.projectsRemaining()[0]));
+			CHECK(a.encounter().bugs[0].revealed);
+			++named;
+			break;
+		}
+	}
+	CHECK(ducked == 100 && named > 80);
+
+	CHECK(fresh(5, cfg, only(EQ_HEADPHONES)).escalationCap() == 1 && fresh(5).escalationCap() == 2);
+	int quiet = 0;
+	for (uint64_t s = 1; s <= 300; ++s) {
+		Game q = fresh(s, cfg, only(EQ_HEADPHONES));
+		q.apply(act(ACT_SELECT_PROJECT));
+		if (!q.encounter().bugs[1].traits.rate) continue;
+		for (int i = 0; i < 3 && !q.encounter().bugs[0].fixed; ++i) q.apply(act(ACT_COMMAND, wrongTool(q, 0), 0));
+		CHECK(q.encounter().bugs[1].extra == 1);
+		++quiet;
+	}
+	CHECK(quiet > 20);
+
+	std::set<int> pairs;
+	for (uint64_t s = 1; s <= 100; ++s) {
+		const Game z = fresh(s, cfg, only(EQ_ZSHRC));
+		const int a = z.startingSkill(), b = z.secondStartingSkill();
+		CHECK(b >= 0 && b < CAT_COUNT && a != b && z.stats().level[a] == 2 && z.stats().level[b] == 2);
+		CHECK(z.stats().level[3 - a - b] == 1 && b == fresh(s, cfg, only(EQ_ZSHRC)).secondStartingSkill());
+		pairs.insert(a * 3 + b);
+	}
+	CHECK(pairs.size() == 6 && fresh(1).secondStartingSkill() == -1);
+
+	int spared = 0;
+	for (uint64_t s = 1; s <= 200; ++s) {
+		Game m = fresh(s, cfg, only(EQ_MONITOR));
+		m.apply(act(ACT_SELECT_PROJECT));
+		CHECK(m.freeMissReady());
+		m.apply(act(ACT_COMMAND, category(m, 0), 0)); // a hit costs its day and keeps the free miss
+		CHECK(m.day() == 1 && m.freeMissReady());
+		if (m.encounter().bugs[1].fixed || m.encounter().bugs[0].fixed) continue;
+		const int day = m.day(), extra = m.encounter().bugs[0].extra;
+		const int wrong = wrongTool(m, 1);
+		m.apply(act(ACT_COMMAND, wrong, 1));
+		CHECK(m.day() == day && m.encounter().bugs[0].extra == extra && !m.freeMissReady());
+		CHECK(m.encounter().bugs[1].ruledOut[wrong]);
+		m.apply(act(ACT_COMMAND, wrong, 1)); // the second one does cost
+		CHECK(m.day() == day + 1);
+		if (m.encounter().bugs[0].traits.rate && extra < 2) { CHECK(m.encounter().bugs[0].extra > extra); ++spared; }
+	}
+	CHECK(spared > 10);
+
+	const Game hard = fresh(5, cfg, only(EQ_SANITIZER));
+	for (int c = 0; c < CAT_COUNT; ++c) CHECK(hard.progressFor(c) == fresh(5).progressFor(c) + 1);
+
+	// Eval Points: by hand for a full clear, and for a run lost on the way.
+	Game w = fresh(5);
+	int days = 0;
+	while (!w.runOver()) {
+		if (w.phase() == PHASE_PROJECT_SELECT) w.apply(act(ACT_SELECT_PROJECT, 0, 0, w.projectsRemaining()[0]));
+		else if (w.phase() == PHASE_UPGRADE) w.apply(w.legalActions()[0]);
+		else { fixBoard(w); w.apply(act(ACT_EVALUATE)); }
+		days = w.day();
+	}
+	CHECK(w.record().cleared && w.record().bugsFixed == 6 && w.record().epEarned == 6 * 3 + 3 * 10 + 20 + (11 - days) * 4);
+	Game roomy;
+	Config far; far.milestoneDeadline = 30;
+	roomy = fresh(5, far);
+	roomy.apply(act(ACT_SELECT_PROJECT));
+	fixBoard(roomy);
+	const int bonus = roomy.encounter().bugCount;
+	while (!roomy.bonusDone()) CHECK(roomy.apply(act(ACT_COMMAND, category(roomy, bonus), bonus)));
+	roomy.apply(act(ACT_EVALUATE));
+	roomy.apply(roomy.legalActions()[0]);
+	roomy.apply(act(ACT_SELECT_PROJECT, 0, 0, roomy.projectsRemaining()[0]));
+	roomy.apply(act(ACT_COMMAND, wrongTool(roomy, 0), 0));
+	while (!roomy.runOver()) roomy.apply(act(ACT_EVALUATE));
+	CHECK(roomy.record().blackholed && roomy.record().epEarned == 3 * 3 + 10 + 5);
+
+	// The new combat has no gear and pays nothing.
+	Game n;
+	n.startRun("jdoe", 5, newCombatConfig(), Loadout(0x3F));
+	CHECK(n.loadout().mask == 0 && n.deadline() == 11);
+
+	// The locker.
+	SaveRecord rec;
+	RunRecord run; run.blackholed = true; run.epEarned = 41;
+	applyRun(rec, run);
+	CHECK(rec.evalPoints == 41 && rec.totalEpEarned == 41 && canAffordAnyEquipment(rec));
+	CHECK(!buyEquipment(rec, EQ_ZSHRC) && !buyEquipment(rec, -1) && !buyEquipment(rec, EQ_COUNT));
+	CHECK(!toggleEquipment(rec, EQ_DUCK) && rec.evalPoints == 41);
+	CHECK(buyEquipment(rec, EQ_DUCK) && rec.evalPoints == 16 && loadoutOf(rec).mask == 2);
+	CHECK(!buyEquipment(rec, EQ_DUCK) && rec.evalPoints == 16);
+	CHECK(buyEquipment(rec, EQ_COFFEE) && rec.evalPoints == 1 && !canAffordAnyEquipment(rec));
+	CHECK(toggleEquipment(rec, EQ_DUCK) && loadoutOf(rec).mask == 1 && ownsEquipment(rec, EQ_DUCK));
+	CHECK(storeSave("unit_gear", rec));
+	SaveRecord back;
+	CHECK(loadSave("unit_gear", back) && back.evalPoints == 1 && back.totalEpEarned == 41);
+	CHECK(back.gearOwned == 3 && back.gearEquipped == 1 && back.lastLogin == rec.lastLogin);
+
+	// A save from before there was gear still loads; one that lies is cut down.
+	const auto write = [](const char *text) { FILE *f = std::fopen("saves/unit_old.sav", "w"); std::fputs(text, f); std::fclose(f); };
+	write("runs=7\nclears=1\nblackholed=6\nbest_score=9\nbest_grade=125\ncheat_seen=1\nlast_login=Mon\n");
+	CHECK(loadSave("unit_old", back) && back.runs == 7 && back.bestScore == 9 && back.lastLogin == "Mon");
+	CHECK(back.evalPoints == 0 && back.gearOwned == 0 && loadoutOf(back).mask == 0);
+	write("runs=1\neval_points=-5\ngear_owned=1\ngear_equipped=255\n");
+	CHECK(loadSave("unit_old", back) && back.evalPoints == 0 && loadoutOf(back).mask == 1);
+}
+
 int main() {
 	testContent();
 	testStartRun();
@@ -623,6 +786,7 @@ int main() {
 	testLostRun();
 	testHack();
 	testSaves();
+	testGear();
 	std::printf("unit: %d checks, %d failed\n", g_checks, g_fails);
 	return g_fails ? 1 : 0;
 }

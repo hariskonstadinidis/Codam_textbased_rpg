@@ -27,6 +27,10 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
   `--new-combat` on the game, the sim and codam-play). It passes the plan's M1
   gate. Today's game is unchanged and stays the default until the user picks one.
 
+- Iteration 19: Eval Points and six pieces of permanent gear (`G`, `--gear MASK`
+  on the game and the sim), in today's game only. Runs are dealt without the
+  gear. `play/` holds both pages; `make pages` rebuilds them.
+
 ## Next steps
 1. Verifier: update `tests/web/run.mjs` for the new layout using
    `window.codamState.targets`, drop the old 104x36 grid assumptions, default

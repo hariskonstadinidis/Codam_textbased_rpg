@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -18,13 +19,21 @@ namespace codam {
 
 class Game {
 public:
-	void startRun(const std::string &user, uint64_t seed, const Config &cfg);
+	void startRun(const std::string &user, uint64_t seed, const Config &cfg,
+	              const Loadout &loadout = Loadout());
 
 	// --- inspection ------------------------------------------------------
 	Phase              phase()      const { return phase_; }
 	int                day()        const { return day_; }
-	int                deadline()   const { return cfg_.milestoneDeadline; }
-	int                daysLeft()   const { return cfg_.milestoneDeadline - day_; }
+	int                deadline()   const { return cfg_.milestoneDeadline + (loadout_.has(EQ_COFFEE) ? cfg_.coffeeExtraDays : 0); }
+	int                daysLeft()   const { return deadline() - day_; }
+	// The most a bug can spread.
+	int                escalationCap() const {
+		return std::max(0, cfg_.escalationCap - (loadout_.has(EQ_HEADPHONES) ? cfg_.headphonesCapReduction : 0));
+	}
+	const Loadout     &loadout()    const { return loadout_; }
+	// The first wrong command here would cost nothing (Second Monitor).
+	bool               freeMissReady() const { return loadout_.has(EQ_MONITOR) && !enc_.freeMissUsed; }
 	bool               newCombat()  const { return cfg_.newCombat; }
 	// New combat only.  Its clock counts commands, not days: day(), deadline()
 	// and the whole record with them.
@@ -39,6 +48,7 @@ public:
 	const PlayerStats &stats()      const { return stats_; }
 	const std::string &user()       const { return user_; }
 	int                startingSkill() const { return startingSkill_; }
+	int                secondStartingSkill() const { return secondStartingSkill_; } // -1 without .zshrc
 	const EncounterState &encounter() const { return enc_; }
 	const RunRecord   &record()     const { return record_; }
 	int  upgradesLeft()             const { return cfg_.upgradesOffered - upgradesGiven_; }
@@ -83,7 +93,7 @@ public:
 	int  minDaysLeft() const;
 	bool lost() const {
 		if (runOver()) return false;
-		return day_ + (cfg_.newCombat ? minCommandsLeft() : minDaysLeft()) > cfg_.milestoneDeadline;
+		return day_ + (cfg_.newCombat ? minCommandsLeft() : minDaysLeft()) > deadline();
 	}
 	int  minCommandsLeft() const;
 
@@ -110,6 +120,9 @@ private:
 
 	void  openEncounter(int project);
 	void  applyLv3Passive();
+	void  applyDuckPassive();
+	int   gainAt(int level) const;     // progress of one hit, gear included
+	void  payEvalPoints();
 	void  doCommand(int tool, int bug);
 	void  doStrike(int tool, int bug);        // the same, in the new combat
 	void  readBoard(const DuelBoard &b);
@@ -163,7 +176,8 @@ private:
 	bool             overrun_       = false; // new combat: a thief took a command that was not there
 	int              least_[2]      = {0, 0}, leastBonus_ = 0;
 	PlayerStats      stats_;
-	int              startingSkill_ = 0;
+	int              startingSkill_ = 0, secondStartingSkill_ = -1;
+	Loadout          loadout_;
 	int              upgradesGiven_ = 0;
 	std::vector<int> remaining_;
 	EncounterState   enc_;

@@ -92,6 +92,18 @@ struct Config {
 	int  gradeFullClear      = 125; // earned by doing the bonus part too
 	int  gradeCheat          = -42; // the gag
 
+	// --- Eval Points and gear (TUNING.md, iteration 19) ------------------
+	// Paid at the end of a run, won or lost.  Not in the new combat.
+	int  epPerBug            = 3;   // fixed for real; a hacked one pays nothing
+	int  epPerProject        = 10;
+	int  epBonus125          = 5;
+	int  epClearBonus        = 20;
+	int  epPerUnusedDay      = 4;
+	// What the gear does.  None of it changes what a run is dealt.
+	int  coffeeExtraDays        = 2;
+	int  headphonesCapReduction = 1;
+	int  sanitizerBonusProgress = 1;
+
 	// --- Content ---------------------------------------------------------
 	int  projectsInMilestone = 3;
 };

@@ -13,7 +13,8 @@ namespace codam {
 struct AppInfo { App app; const char *key, *name; const Sprite *art; };
 
 // The icons, two to a row.  Keys are chosen to stay clear of the game's own
-// (1 2 3 v g s e r Enter).
+// (1 2 3 v g s e r Enter).  Gear comes last: it is only there while the locker
+// is open, and g is gdb once a project runs.
 static const AppInfo kApps[] = {
 	{APP_INTRA,    "p", "Projects", &kArtProjects},
 	{APP_MAIL,     "i", "Mail",     &kArtLetter},
@@ -22,8 +23,10 @@ static const AppInfo kApps[] = {
 	{APP_SKILLS,   "k", "Skills",   &kArtSkills},
 	{APP_SETTINGS, "o", "Settings", &kArtSettings},
 	{APP_README,   "h", "Manual",   &kArtManual},
+	{APP_LOCKER,   "g", "Gear",     &kArtGear},
 };
-static const int APP_TOTAL = 7;
+static const int APP_ALL = 8;
+inline int appTotal(const Ui &ui) { return ui.canGear() ? APP_ALL : APP_ALL - 1; }
 
 // The program the run itself is in: it is what shows when nothing is opened.
 inline App phaseApp(Phase p) {
@@ -196,11 +199,12 @@ inline void drawOpenMenu(Ui &ui) {
 // The open program is the selected icon, also once it is put away.
 inline void selectFront(Ui &ui) {
 	const App front = frontApp(ui);
-	for (int i = 0; i < APP_TOTAL; ++i) if (kApps[i].app == front) ui.icon = i;
+	for (int i = 0; i < APP_ALL; ++i) if (kApps[i].app == front) ui.icon = i;
+	if (ui.icon >= appTotal(ui)) ui.icon = 0;
 }
 
 inline void drawIcons(Ui &ui) {
-	for (int i = 0; i < APP_TOTAL; ++i) {
+	for (int i = 0; i < appTotal(ui); ++i) {
 		const AppInfo &a = kApps[i];
 		const float cx = i % 2 ? 13.6f : 5.4f, cy = 5.45f + (i / 2) * 4.1f;
 		ui.pic(*a.art, cx, cy, CS_BRIGHT);
@@ -228,8 +232,13 @@ inline void drawStatus(Ui &ui) {
 	ui.text(2.9f, y, fmt("LV %02d", 1 + rr.projectsDone), CS_NORMAL, TEXT_LARGE);
 	ui.text(12.4f, y, fmt("XP %d/600", xp), CS_NORMAL, TEXT_LARGE);
 	const bool lost = g.lost();
+	// In a project, what the gear is doing takes the place of the milestone's name.
+	std::string name = g.newCombat() ? "Milestone 1, new combat" : "Milestone 1";
+	if (g.phase() == PHASE_ENCOUNTER && g.loadout().mask) name = fmt("gear %d/6", g.loadout().count());
+	if (g.firstFree()) name += " + make -j";
+	if (g.phase() == PHASE_ENCOUNTER && g.freeMissReady()) name += " + free miss";
 	const std::string mid = lost ? "!! CANNOT BE WON  [X] END IT"
-	                      : std::string(g.newCombat() ? "Milestone 1, new combat" : "Milestone 1") + (g.firstFree() ? " + make -j" : "");
+	                      : name;
 	const float wide = CellGrid::visualWidth(mid) * TEXT_LARGE, from = (ui.grid.cols() - wide) / 2;
 	ui.text(from, y, mid, lost ? CS_ACCENT : CS_NORMAL, TEXT_LARGE);
 	if (lost) ui.hit(static_cast<int>(from) - 1, 22, static_cast<int>(wide) + 3, 2, "x");
