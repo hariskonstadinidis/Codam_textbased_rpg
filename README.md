@@ -87,12 +87,12 @@ clearing the milestone and 4 for every day left over. They buy gear that stays:
 
 | gear | costs | does |
 | --- | --- | --- |
-| Cluster Coffee Mug | 15 | 2 more days |
-| Rubber Duck | 25 | rules out one wrong type on bug 1 of every project |
-| Noise-Cancelling Headphones | 35 | a spreading bug grows by 1 at most, not 2 |
-| Custom `.zshrc` Aliases | 50 | a second skill starts at Lv2 |
-| Second Monitor | 65 | the first wrong command in each project costs no day |
-| Sanitizer Toolkit | 90 | every hit does 1 more progress |
+| Cluster Coffee Mug | 30 | 2 more days |
+| Rubber Duck | 50 | rules out one wrong type on bug 1 of every project |
+| Noise-Cancelling Headphones | 70 | a spreading bug grows by 1 at most, not 2 |
+| Custom `.zshrc` Aliases | 100 | a second skill starts at Lv2 |
+| Second Monitor | 130 | the first wrong command in each project costs no day |
+| Sanitizer Toolkit | 180 | every hit does 1 more progress |
 
 The locker opens with `G` before a run and after one, not during. Buying puts a
 piece on; it can be taken off again for a harder run. Gear never changes what a
@@ -157,7 +157,8 @@ interesting ones as flags so you can re-measure before committing to a change:
 
 ```
 ./codam-sim --deadline 12 --telegraphs 0 --bugs 3 --no-lv3 --no-hints
-./codam-sim --gear 0x07       # with the first three pieces of gear; --gear-curve for all
+./codam-sim --gear 0x07       # with the first three pieces of gear; --gear-curve for all,
+                               # --gear-career for how many runs it takes to buy them
 ./codam-sim --dump 7          # what seed 7 actually deals
 ./codam --seed 7 --script '21gsse321gse111gve' --report
 ```

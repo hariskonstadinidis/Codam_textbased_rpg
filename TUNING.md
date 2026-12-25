@@ -768,10 +768,21 @@ has changed since its numbers were taken; from the second item on it is close.
 The simulated players do not know about the free first miss, so the Second
 Monitor is worth a little more than it shows.
 
-**What to watch.** All six cost 280 EP and a careful player earns 60 to 90 a run,
-so everything is bought after about four runs, and from `.zshrc` on hardly any
-run is lost. If that is too soon, raise the costs or lower the pay in
-`tunables.h` and `content.cpp`. A personal best with gear counts the same as one
+**Prices, doubled.** At the spec's prices (280 EP for all six) everything was
+bought after about four runs, and from `.zshrc` on hardly any run is lost. The
+user chose to double them: 30, 50, 70, 100, 130 and 180, 560 in all. What a piece
+does is the same, so the table above still holds. `codam-sim --gear-career -n 2000`,
+runs played before a piece is owned, buying the cheapest as soon as it can be had:
+
+| player | mug | duck | headphones | .zshrc | monitor | sanitizer | sanitizer, old prices |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| lay | 1.2 | 2.2 | 3.2 | 4.5 | 6.2 | 8.3 | 4.6 |
+| lay-expert | 1.1 | 1.8 | 2.6 | 4.0 | 5.4 | 7.4 | 4.1 |
+| coder | 1.0 | 1.8 | 2.4 | 3.9 | 5.2 | 7.3 | 4.1 |
+| coder-expert | 1.0 | 1.6 | 2.2 | 3.5 | 5.0 | 6.9 | 3.9 |
+
+**What to watch.** The game is still nearly unlosable from `.zshrc` on, now after
+about four runs in place of two. A personal best with gear counts the same as one
 without.
 
 ## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)

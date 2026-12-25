@@ -613,7 +613,7 @@ static void testGear() {
 	const Config cfg;
 	CHECK(Loadout(0xFFFFFFFFu).mask == Loadout::ALL && Loadout::ALL == 0x3F);
 	CHECK(Loadout(0x3F).count() == 6 && !Loadout().has(EQ_COFFEE) && !Loadout(0x3F).has(EQ_COUNT));
-	static const int kCost[EQ_COUNT] = {15, 25, 35, 50, 65, 90};
+	static const int kCost[EQ_COUNT] = {30, 50, 70, 100, 130, 180};
 	for (int i = 0; i < EQ_COUNT; ++i) {
 		CHECK(equipmentDef(i).id == i && equipmentDef(i).cost == kCost[i]);
 		CHECK(CellGrid::visualWidth(equipmentDef(i).brief) <= 25);   // a card on the smallest phone
@@ -747,18 +747,18 @@ static void testGear() {
 
 	// The locker.
 	SaveRecord rec;
-	RunRecord run; run.blackholed = true; run.epEarned = 41;
+	RunRecord run; run.blackholed = true; run.epEarned = 81;
 	applyRun(rec, run);
-	CHECK(rec.evalPoints == 41 && rec.totalEpEarned == 41 && canAffordAnyEquipment(rec));
+	CHECK(rec.evalPoints == 81 && rec.totalEpEarned == 81 && canAffordAnyEquipment(rec));
 	CHECK(!buyEquipment(rec, EQ_ZSHRC) && !buyEquipment(rec, -1) && !buyEquipment(rec, EQ_COUNT));
-	CHECK(!toggleEquipment(rec, EQ_DUCK) && rec.evalPoints == 41);
-	CHECK(buyEquipment(rec, EQ_DUCK) && rec.evalPoints == 16 && loadoutOf(rec).mask == 2);
-	CHECK(!buyEquipment(rec, EQ_DUCK) && rec.evalPoints == 16);
+	CHECK(!toggleEquipment(rec, EQ_DUCK) && rec.evalPoints == 81);
+	CHECK(buyEquipment(rec, EQ_DUCK) && rec.evalPoints == 31 && loadoutOf(rec).mask == 2);
+	CHECK(!buyEquipment(rec, EQ_DUCK) && rec.evalPoints == 31);
 	CHECK(buyEquipment(rec, EQ_COFFEE) && rec.evalPoints == 1 && !canAffordAnyEquipment(rec));
 	CHECK(toggleEquipment(rec, EQ_DUCK) && loadoutOf(rec).mask == 1 && ownsEquipment(rec, EQ_DUCK));
 	CHECK(storeSave("unit_gear", rec));
 	SaveRecord back;
-	CHECK(loadSave("unit_gear", back) && back.evalPoints == 1 && back.totalEpEarned == 41);
+	CHECK(loadSave("unit_gear", back) && back.evalPoints == 1 && back.totalEpEarned == 81);
 	CHECK(back.gearOwned == 3 && back.gearEquipped == 1 && back.lastLogin == rec.lastLogin);
 
 	// A save from before there was gear still loads; one that lies is cut down.

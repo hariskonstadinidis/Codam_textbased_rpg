@@ -592,7 +592,7 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     };
     // Somebody who has played before, with enough for the mug and no more.
     await b.load(method);
-    await b.ev(`localStorage['${key}']='runs=1\\nblackholed=1\\neval_points=20\\nep_earned=20\\nlast_login=Mon\\n'`);
+    await b.ev(`localStorage['${key}']='runs=1\\nblackholed=1\\neval_points=40\\nep_earned=40\\nlast_login=Mon\\n'`);
     await b.load(method);
     for (let i = 0; i < 6 && await b.phase() !== 'milestone'; i++) { await press(b, method, step('Enter', 33, 20)); await sleep(300); }
     if (COMBAT) {
@@ -602,10 +602,10 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     await go('g'); await b.save('locker');
     await go('6'); await go('Enter');
     let now = await saved();
-    if (now.eval_points !== '20' || (now.gear_owned || '0') !== '0') bad.push('the dearest item can be had for 20 EP');
+    if (now.eval_points !== '40' || (now.gear_owned || '0') !== '0') bad.push('the dearest item can be had for 40 EP');
     await go('1'); await go('Enter'); await b.save('bought');
     now = await saved();
-    if (now.gear_owned !== '1' || now.gear_equipped !== '1' || now.eval_points !== '5') bad.push(`after buying the mug: ${JSON.stringify(now)}`);
+    if (now.gear_owned !== '1' || now.gear_equipped !== '1' || now.eval_points !== '10') bad.push(`after buying the mug: ${JSON.stringify(now)}`);
     await go('Enter');
     if ((await saved()).gear_equipped !== '0') bad.push('it cannot be taken off');
     await go('Enter'); await go('Esc');

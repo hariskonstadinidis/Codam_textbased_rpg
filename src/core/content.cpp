@@ -641,22 +641,22 @@ static const ProjectDefinition kProjects[] = {
 };
 
 static const EquipmentDefinition kEquipment[EQ_COUNT] = {
-{EQ_COFFEE, "DRINK", "Cluster Coffee Mug", "Coffee Mug", 15,
+{EQ_COFFEE, "DRINK", "Cluster Coffee Mug", "Coffee Mug", 30,
  "2 more days before the deadline.", "+2 days on the deadline",
  "Tastes like 3 AM in the cluster. Buys you time before the Black Hole."},
-{EQ_DUCK, "DESK", "Rubber Duck", "Rubber Duck", 25,
+{EQ_DUCK, "DESK", "Rubber Duck", "Rubber Duck", 50,
  "Rules out one wrong type on bug 1 of every project.", "Rules out 1 type on bug 1",
  "Explain the symptom out loud. One suspect drops off the board."},
-{EQ_HEADPHONES, "AUDIO", "Noise-Cancelling Headphones", "Headphones", 35,
+{EQ_HEADPHONES, "AUDIO", "Noise-Cancelling Headphones", "Headphones", 70,
  "A bug that spreads grows by 1 at most, not 2.", "Bugs spread by 1 at most",
  "Blocks out the cluster panic so ignored bugs cap out faster."},
-{EQ_ZSHRC, "CONFIG", "Custom .zshrc Aliases", ".zshrc", 50,
+{EQ_ZSHRC, "CONFIG", "Custom .zshrc Aliases", ".zshrc", 100,
  "Start every run with a second skill at Lv2.", "A second skill at Lv2",
  "Pre-baked flags for two tools. You walk into Milestone 1 dangerous."},
-{EQ_MONITOR, "DISPLAY", "Second Monitor", "Second Monitor", 65,
+{EQ_MONITOR, "DISPLAY", "Second Monitor", "Second Monitor", 130,
  "The first wrong command in each project costs no day.", "First miss costs no day",
  "Docs on the left, terminal on the right. First dead end is free."},
-{EQ_SANITIZER, "RIG", "Sanitizer Toolkit", "Sanitizer", 90,
+{EQ_SANITIZER, "RIG", "Sanitizer Toolkit", "Sanitizer", 180,
  "Every command that hits does 1 more progress.", "Every hit does 1 more",
  "-fsanitize=address,undefined in your Makefile. Every hit cuts deeper."},
 };

@@ -7,6 +7,7 @@
 // ============================================================================
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cmath>
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "../src/core/engine.h"
+#include "../src/core/save.h"
 #include "duel.h"
 #include "solver.h"
 
@@ -990,6 +992,39 @@ static bool runGearCurve(const Config &cfg, int n, uint64_t offset, int jobs) {
 	return ok;
 }
 
+// --gear-career: a new login plays run after run and buys the cheapest piece it
+// does not have yet as soon as it can.  How many runs until each is owned?
+static void reportCareers(const Config &cfg, int n, uint64_t offset, int jobs) {
+	static const StratId kWho[] = {S_LAY, S_LAYEXPERT, S_CODER, S_CODEEXPERT};
+	std::printf("runs played before each piece is owned, average of %d careers\n", n);
+	for (StratId who : kWho) {
+		std::vector<std::array<int, EQ_COUNT> > at(static_cast<size_t>(n));
+		std::atomic<int> next(0);
+		auto work = [&]() {
+			for (int i = next++; i < n; i = next++) {
+				SaveRecord rec;
+				for (int run = 1, have = 0; have < EQ_COUNT; ++run) {
+					Stats st;
+					runOne(who, seedFor(offset, i * 1000 + run), cfg, loadoutOf(rec), st, false);
+					rec.evalPoints += static_cast<int>(st.epSum);
+					while (have < EQ_COUNT && buyEquipment(rec, have)) at[static_cast<size_t>(i)][static_cast<size_t>(have++)] = run;
+				}
+			}
+		};
+		std::vector<std::thread> pool;
+		for (int j = 1; j < jobs; ++j) pool.emplace_back(work);
+		work();
+		for (size_t j = 0; j < pool.size(); ++j) pool[j].join();
+		std::printf("  %-12s", kStratName[who]);
+		for (size_t k = 0; k < EQ_COUNT; ++k) {
+			long long sum = 0;
+			for (const auto &a : at) sum += a[k];
+			std::printf("  %s %.1f", equipmentDef(static_cast<int>(k)).shortName, static_cast<double>(sum) / n);
+		}
+		std::printf("\n");
+	}
+}
+
 static void report(const char *name, const Stats &s, const Config &cfg) {
 	const double winRate = s.runs ? 100.0 * s.wins / s.runs : 0.0;
 	std::printf("  %-11s win %5.1f%%   ", name, winRate);
@@ -1143,7 +1178,7 @@ int main(int argc, char **argv) {
 	int jobs = 1;
 	uint64_t offset = 0;
 	Loadout gear;
-	bool curve = false;
+	bool curve = false, career = false;
 
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
@@ -1172,6 +1207,7 @@ int main(int argc, char **argv) {
 		else if (a == "--upgrades" && i + 1 < argc) cfg.upgradesOffered = std::atoi(argv[++i]);
 		else if (a == "--gear" && i + 1 < argc)     gear = Loadout(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0)));
 		else if (a == "--gear-curve")               curve = true;
+		else if (a == "--gear-career")              career = true;
 		else if (a == "--gate")                     gate = true;
 		else if (a == "--jobs" && i + 1 < argc)     jobs = std::max(1, std::atoi(argv[++i]));
 		else if (a == "--seed-offset" && i + 1 < argc)
@@ -1182,6 +1218,7 @@ int main(int argc, char **argv) {
 		}
 	}
 
+	if (career) { reportCareers(cfg, n, offset, jobs); return 0; }
 	if (curve) return runGearCurve(cfg, n, offset, jobs) ? 0 : 1;
 	if (gate) return runGate(cfg, n, offset, jobs) ? 0 : 1;
 

@@ -1168,7 +1168,7 @@ inline void drawLocker(Ui &ui) {
 		const bool owned = ownsEquipment(ui.rec, i), sel = i == ui.gearPos, can = !owned && have >= d.cost;
 		const Rect b{r.x + i % across * w, r.y + i / across * h, w, h};
 		const std::string state = on.has(i) ? (slim ? "ON" : "EQUIPPED") : owned ? (slim ? "OFF" : "OWNED (off)")
-		                        : can && slim ? fmt("BUY %d EP", d.cost) : fmt("%d EP", d.cost) + (can ? " [BUY]" : "");
+		                        : can && slim ? fmt("BUY %d", d.cost) : fmt("%d EP", d.cost) + (can ? " [BUY]" : "");
 		ui.hit(b, kNum[i]);
 		gr.box(b.x, b.y, b.w, b.h, sel ? CS_BRIGHT : CS_GHOST, (sel ? "\xE2\x96\xB6 " : "") + (slim ? std::string(d.shortName) : fmt("[%d] ", i + 1) + d.slot),
 		       sel ? CS_BRIGHT : CS_NORMAL, state, on.has(i) || can ? CS_BRIGHT : CS_DIM);
