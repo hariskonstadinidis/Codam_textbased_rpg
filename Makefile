@@ -57,6 +57,12 @@ build/%/codam.html: build/%/codam.js web/shell.html tools/bundle_web.py $(wildca
 	$(if $(findstring web-new,$@),sed -i 's|<title>.*</title>|<title>Codam Milestone 1: new combat</title>|' $@)
 	@echo "open $@ in a browser"
 
+# The two playable pages kept in git: run this after changing the game.
+pages: web web-new
+	@mkdir -p play
+	cp build/web/codam.html play/codam-today.html
+	cp build/web-new/codam.html play/codam-new-combat.html
+
 clean:
 	rm -f codam codam-sim
 	rm -rf build
@@ -66,4 +72,4 @@ BLENDER_PYTHON ?= python3
 machine:
 	$(BLENDER_PYTHON) tools/machine.py assets/machine.webp
 
-.PHONY: all sim web web-new machine clean
+.PHONY: all sim web web-new pages machine clean

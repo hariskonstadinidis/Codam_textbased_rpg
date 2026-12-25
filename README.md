@@ -13,6 +13,12 @@ you get **BLACKHOLED** — with your own intra login on the screen.
 **You fight your projects with debugging commands, and your deadline is your
 health bar.**
 
+## Play it without building
+
+Download a page from `play/` and open it in a browser. Each is one file and needs
+no internet: `codam-today.html` is the game, `codam-new-combat.html` the separate
+version. `make pages` builds them again.
+
 ## Build and run
 
 Needs a C++17 compiler and raylib. Nothing else.
