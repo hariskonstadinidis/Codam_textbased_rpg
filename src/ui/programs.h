@@ -1082,7 +1082,7 @@ inline void drawReadme(Ui &ui) {
 		if (ui.game.daily()) {
 			y = para(gr, r, y, slim ? "Daily rules: each day one command does 1 more. Know a bug before its first hit: +1. Not certain? Say sure first. If wrong, it grows by 1."
 			         : "Daily rules: each day one command does 1 more. Know a bug's type before "
-			           "its first hit: +1. Not shown, but sure? [C]. If wrong, it grows.", CS_BRIGHT);
+			           "its first hit: +1. Not shown, but sure? [C]. Wrong: it grows.", CS_BRIGHT);
 			y = para(gr, r, y, slim ? "Bonus part: 125 and make -j. 1 to go? Hack it, if nobody looks."
 			         : "Bonus part: 125/125 and a free first command later. 1 to go? "
 			           "Hack it for no day. If seen: a day, and it is back.", CS_NORMAL);
