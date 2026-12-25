@@ -33,7 +33,7 @@ struct DailyState {
 	int  day   = 0;
 };
 
-struct DailyPlan { int tool = -1, bug = 0; }; // tool -1: let the day pass
+struct DailyPlan { int tool = -1, bug = 0; bool miss = false; }; // miss: a wrong command, on purpose // tool -1: let the day pass
 
 class DailyPlanner {
 public:
@@ -44,6 +44,7 @@ public:
 	int  boost[kDays + 1] = {0};   // the command boosted on each day, -1 for none
 	int  gain1 = 1, gain2 = 2, boostPay = 1, callPay = 1, cap = 2, maxLevel = 3;
 	bool telegraphs = true, calls = true, waits = true;
+	bool freeMiss = false;         // Second Monitor: a board's first miss costs nothing
 
 	// Soonest day the projects in `mask` can all be done, starting on `day`.
 	int  finish(unsigned mask, const PlayerStats &st, int up, bool free, bool bonus, int day);
@@ -58,6 +59,8 @@ public:
 
 private:
 	int  gain(const PlayerStats &st, int cat) const { return st.level[cat] >= 2 ? gain2 : gain1; }
+	void spread(int project, DailyState &s, int o) const;
+	DailyState miss(int project, DailyState s, int bug) const;
 	DailyState hit(int project, const PlayerStats &st, DailyState s, int bug) const;
 	std::unordered_map<uint64_t, uint32_t> boards_;
 	std::unordered_map<uint64_t, int> runs_;

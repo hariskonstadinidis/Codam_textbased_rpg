@@ -18,17 +18,34 @@ DailyState DailyPlanner::opening(int project, bool free, int day) const {
 	return s;
 }
 
+// Bug `o` was left alone for a command.
+void DailyPlanner::spread(int project, DailyState &s, int o) const {
+	const int rate = board[project].rate[o];
+	if (!telegraphs || s.n[o] <= 0 || rate <= 0 || s.e[o] >= cap) return;
+	const int worse = std::min(rate, cap - s.e[o]);
+	s.n[o] += worse;
+	s.e[o] += worse;
+}
+
+// An evaluation only lets a day pass once a command has been run, so a line that
+// wants to wait before its first hit has to open with a wrong command.
+DailyState DailyPlanner::miss(int project, DailyState s, int i) const {
+	if (!freeMiss) {
+		spread(project, s, 1 - i);
+		s.day += !s.free;
+	}
+	s.free  = false;
+	s.begun = true;
+	return s;
+}
+
 DailyState DailyPlanner::hit(int project, const PlayerStats &st, DailyState s, int i) const {
 	const DailyBoard &b = board[project];
 	const int o = 1 - i, cat = b.cat[i];
 	s.n[i] = std::max(0, s.n[i] - gain(st, cat) - (boost[s.day] == cat ? boostPay : 0) - (s.first[i] ? callPay : 0));
 	s.first[i] = false;
 	if (!s.n[i] && b.link[i] == LINK_HELPS && s.n[o] > 0) --s.n[o];
-	if (telegraphs && s.n[o] > 0 && b.rate[o] > 0 && s.e[o] < cap) {
-		const int worse = std::min(b.rate[o], cap - s.e[o]);
-		s.n[o] += worse;
-		s.e[o] += worse;
-	}
+	spread(project, s, o);
 	s.day += !s.free;
 	s.free = false;
 	s.begun = true;
@@ -57,6 +74,8 @@ uint32_t DailyPlanner::clears(int project, const PlayerStats &st, const DailySta
 		++t.day;
 		days |= clears(project, st, t);
 	}
+	for (int i = 0; waits && !s.begun && i < 2; ++i)
+		if (s.n[i] > 0) days |= clears(project, st, miss(project, s, i));
 	return boards_[key] = days;
 }
 
@@ -125,6 +144,13 @@ DailyPlan DailyPlanner::toward(int project, const PlayerStats &st, const DailySt
 		p.bug  = i;
 		return p;
 	}
+	for (int i = 0; waits && !s.begun && i < 2; ++i) {
+		if (s.n[i] <= 0 || !(clears(project, st, miss(project, s, i)) >> target & 1)) continue;
+		p.tool = (b.cat[i] + 1) % CAT_COUNT;
+		p.bug  = i;
+		p.miss = true;
+		return p;
+	}
 	return p;
 }
 
@@ -147,7 +173,7 @@ bool Game::knownFirst(int bug) const {
 bool Game::canCall(int bug, int tool) const {
 	if (!cfg_.callIt || phase_ != PHASE_ENCOUNTER || bug < 0 || bug >= openBugs()) return false;
 	const BugState &b = enc_.bugs[bug];
-	return !b.fixed && !b.revealed && hiddenBy(bug) < 0 && (tool < 0 || !b.ruledOut[toolCategory(tool)]);
+	return !b.fixed && !b.revealed && hiddenBy(bug) < 0 && tool < TOOL_COUNT && (tool < 0 || !b.ruledOut[toolCategory(tool)]);
 }
 
 void Game::tellMorning() {
@@ -178,6 +204,7 @@ void Game::planDaily() {
 	d.callPay  = cfg_.callPay;
 	d.calls    = cfg_.callIt;
 	d.waits    = cfg_.evalCostOnFail > 0;
+	d.freeMiss = loadout_.has(EQ_MONITOR);
 	d.cap      = escalationCap();
 	d.maxLevel = cfg_.maxLevel;
 	d.telegraphs = cfg_.telegraphs;
@@ -286,7 +313,7 @@ Action Game::perfectDaily() const {
 	a.kind = ACT_COMMAND;
 	a.tool = next.tool;
 	a.bug  = next.bug;
-	a.call = canCall(a.bug);
+	a.call = !next.miss && canCall(a.bug);
 	return a;
 }
 

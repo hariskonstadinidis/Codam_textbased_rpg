@@ -20,12 +20,14 @@
 
 using namespace codam;
 
+static thread_local const char *gKind = "rules";
+static thread_local int gRun = 0;
 static std::atomic<long long> gChecks(0), gFailed(0), gBoards(0);
 #define CHECK(c) check((c), __LINE__, #c)
 static void check(bool ok, int line, const char *what) {
 	++gChecks;
 	if (ok) return;
-	if (++gFailed <= 20) std::printf("FAIL daily.cpp:%d  %s\n", line, what);
+	if (++gFailed <= 20) std::printf("FAIL daily.cpp:%d  %s  (%s run %d)\n", line, what, gKind, gRun);
 }
 
 static Game fresh(uint64_t seed, const Config &cfg = dailyConfig(), const Loadout &gear = Loadout()) {
@@ -77,7 +79,7 @@ static void rules() {
 				CHECK(g.encounter().bugs[i].progress == 0 && !said(g, "you knew"));
 				continue;
 			}
-			CHECK(a.canCall(i));
+			CHECK(a.canCall(i) && !a.canCall(i, TOOL_COUNT)); // no such tool
 			const int plain = std::min(need, level + (a.boostToday() == cat ? 1 : 0));
 			CHECK(a.progressFor(cat) == level + (a.boostToday() == cat ? 1 : 0));
 			Game g = a;
@@ -159,6 +161,7 @@ static int soonest(const Game &g, int project, int limit, std::map<std::vector<i
 }
 
 static void proof(int i) {
+	gKind = "proof"; gRun = i;
 	const uint64_t seed = static_cast<uint64_t>(i) * 104729ull + 17;
 	const Loadout gear(i % 2 ? static_cast<uint32_t>(Rng(mixSeed(seed, 0x6EA2)).roll(1 << EQ_COUNT)) : 0u);
 	Game g = fresh(seed, dailyConfig(), gear);
@@ -187,6 +190,7 @@ static void proof(int i) {
 }
 
 static void fuzz(int i) {
+	gKind = "fuzz"; gRun = i;
 	Rng rng(mixSeed(static_cast<uint64_t>(i), 0xDA17));
 	const uint64_t seed = rng.next();
 	const Loadout gear(i % 3 ? 0u : static_cast<uint32_t>(rng.roll(1 << EQ_COUNT)));
