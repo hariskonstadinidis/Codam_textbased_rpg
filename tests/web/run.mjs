@@ -290,6 +290,7 @@ function winSteps(seed, ...how) {
     else if (phase === 'upgrade') { out.push(step(k, 20, 9 + (+k - 1) * 6)); phase = 'select'; }
     else if (k === 'e') { out.push(step(k, 91, 32)); phase = ++projects < 3 ? 'upgrade' : 'done'; }
     else if (/\d/.test(k)) out.push(step(k, (+k - 1) * 52 + 26, 5));
+    else if (k === 'c') out.push(step(k, 44, 14));
     else out.push(step(k, 13 + 'vgs'.indexOf(k) * 26, 32));
   }
   return out;
@@ -628,6 +629,68 @@ for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
     const due = 6 * 3 + 3 * 10 + 20 + 4 * (13 - (await b.hook()).day), paid = +(await saved()).eval_points - had;
     if (await b.phase() !== 'summary' || paid !== due) bad.push(`a won run paid ${paid} EP, not ${due} (on ${await b.phase()})`);
     check('browser', !bad.length, `${view.name} Eval Points buy gear that works`, bad.join('; '));
+  });
+
+// The daily rules: a switch in the settings of today's game.
+for (const [view, method] of [[DESKTOP, 'mouse'], [PHONE, 'touch']])
+  add('browser', `${view.name}-daily`, view, async b => {
+    const bad = [], find = async n => (await b.hook()).targets.find(t => t.name === n);
+    const go = async n => {
+      const t = await find(n);
+      if (!t) { bad.push(`nothing to click for ${n}`); return; }
+      const at = [t.x + t.w / 2, t.y + t.h / 2];
+      await (method === 'touch' ? b.tap(...at) : b.click(...at));
+      await sleep(250);
+    };
+    const saves = () => b.ev(`Object.keys(localStorage).filter(k=>k.startsWith('codam.save')).sort().join(' ')`);
+    const toMail = async () => {
+      for (let i = 0; i < 6 && await b.phase() !== 'milestone'; i++) { await press(b, method, step('Enter', 33, 20)); await sleep(300); }
+    };
+    await b.load(method);
+    await toMail();
+    await go('o');
+    if (COMBAT) {
+      if (await find('7')) bad.push('the new combat offers the daily rules');
+      return check('browser', !bad.length, `${view.name} has no daily rules`, bad.join('; '));
+    }
+    if ((await b.hook()).boost !== '') bad.push('today\'s game has a fast command');
+    await go('7'); await b.save('switched');
+    if (!(await b.hook()).boost) bad.push('the switch does nothing');
+    await b.load(method);                    // it is remembered
+    await toMail();
+    if (!(await b.hook()).boost) bad.push('the switch is forgotten after a reload');
+    if (!view.mobile) await go('i');
+    await go('Enter');
+    // Win it the best way, calls and all, with nothing but the pointer.
+    let called = 0;
+    for (const s of winSteps((await b.hook()).seed, '--daily')) {
+      if (s.key === 'c') {
+        if (!called++) await b.save('unsure');
+        await go('c');
+        if (called === 1) await b.save('sure');
+      } else await press(b, method, s);
+    }
+    await sleep(900); await b.save('won');
+    if (!called) bad.push('the best line never calls a bug');
+    if (await b.phase() !== 'summary') bad.push(`the best line ends on ${await b.phase()}`);
+    if (await saves() !== 'codam.save.daily-student') bad.push(`saved as: ${await saves()}`);
+    // Off again: today's game from the next run on, with a record of its own.
+    await go('r');
+    if (!(await b.hook()).boost) bad.push('the next run lost the daily rules');
+    if (!view.mobile && !await find('o')) await go('Esc');
+    if (!view.mobile) await go('p');
+    await go('1');
+    if (view.mobile) await go('o'); else { await go('Esc'); await go('o'); }
+    await go('7'); await b.save('nextrun');
+    if (!(await b.hook()).boost) bad.push('the rules changed in the middle of a run');
+    await go('Esc');
+    if (!view.mobile && await find('t')) await go('t');
+    for (let i = 0; i < 30 && await b.phase() !== 'blackhole'; i++) await press(b, method, step(i ? 'e' : 'v', 91, 32));
+    await sleep(900);
+    await go('r');
+    const h = await b.hook();
+    if (h.boost !== '' || h.runs !== 0) bad.push(`after switching off: fast "${h.boost}", ${h.runs} runs`);
+    check('browser', !bad.length, `${view.name} daily rules can be switched on and won`, bad.join('; '));
   });
 
 // After a reload, does the login screen (or hook) know about an earlier run?

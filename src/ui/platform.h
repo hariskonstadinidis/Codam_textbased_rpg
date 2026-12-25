@@ -75,13 +75,13 @@ static bool platformCanFull() { return EM_ASM_INT({ return window.codamFull.can(
 static bool platformFull()    { return EM_ASM_INT({ return window.codamFull.on() ? 1 : 0; }) != 0; }
 static void platformSetFull(bool on) { EM_ASM({ window.codamFull.set(!!$0); }, on ? 1 : 0); }
 
-static void platformPublish(const char *phase, uint64_t seed, int runs, int day, int volume, int typing,
+static void platformPublish(const char *phase, uint64_t seed, int runs, int day, int volume, int typing, const char *boost,
                             const std::vector<Target> &targets, int cols, int rows) {
 	char buf[200];
 	std::snprintf(buf, sizeof(buf),
-	              "{\"phase\":\"%s\",\"seed\":%llu,\"runs\":%d,\"day\":%d,\"volume\":%d,\"typing\":%d,"
+	              "{\"phase\":\"%s\",\"seed\":%llu,\"runs\":%d,\"day\":%d,\"volume\":%d,\"typing\":%d,\"boost\":\"%s\","
 	              "\"cols\":%d,\"rows\":%d,\"targets\":[",
-	              phase, static_cast<unsigned long long>(seed), runs, day, volume, typing, cols, rows);
+	              phase, static_cast<unsigned long long>(seed), runs, day, volume, typing, boost, cols, rows);
 	std::string json = buf;
 	for (size_t i = 0; i < targets.size(); ++i) {
 		const Target &t = targets[i];
@@ -123,7 +123,7 @@ static bool platformViewport(int &w, int &h, float &dpr) {
 }
 static void platformCanvasSize(float, float) {}
 static bool platformDesktop() { return true; }
-static void platformPublish(const char *, uint64_t, int, int, int, int,
+static void platformPublish(const char *, uint64_t, int, int, int, int, const char *,
                             const std::vector<Target> &, int, int) {}
 #endif
 

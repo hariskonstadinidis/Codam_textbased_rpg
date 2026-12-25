@@ -22,11 +22,12 @@ struct Settings {
 	bool scanlines     = true;
 	bool glow          = true;
 	bool reducedMotion = false;
+	bool daily         = false; // the daily rules, from the next run on
 
 	int pack() const {
 		return (muted ? 1 : 0) | typingVolume << 1 | uiVolume << 4 |
 		       (scanlines ? 1 : 0) << 7 | (glow ? 1 : 0) << 8 |
-		       (reducedMotion ? 1 : 0) << 9;
+		       (reducedMotion ? 1 : 0) << 9 | (daily ? 1 : 0) << 10;
 	}
 	void unpack(int v) {
 		if (v < 0) return;
@@ -36,6 +37,7 @@ struct Settings {
 		scanlines     = v >> 7 & 1;
 		glow          = v >> 8 & 1;
 		reducedMotion = v >> 9 & 1;
+		daily         = v >> 10 & 1;
 	}
 
 	void load() {

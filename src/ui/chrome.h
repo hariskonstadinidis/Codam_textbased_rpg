@@ -234,7 +234,9 @@ inline void drawStatus(Ui &ui) {
 	const bool lost = g.lost();
 	// In a project, what the gear is doing takes the place of the milestone's name.
 	std::string name = g.newCombat() ? "Milestone 1, new combat" : "Milestone 1";
-	if (g.phase() == PHASE_ENCOUNTER && g.loadout().mask) name = fmt("gear %d/6", g.loadout().count());
+	const bool today = g.boostToday() >= 0 && !g.runOver();
+	if (today) name = std::string("today ") + toolCommand(g.boostToday()) + fmt(" +%d", g.config().boostPay);
+	else if (g.phase() == PHASE_ENCOUNTER && g.loadout().mask) name = fmt("gear %d/6", g.loadout().count());
 	if (g.firstFree()) name += " + make -j";
 	if (g.phase() == PHASE_ENCOUNTER && g.freeMissReady()) name += " + free miss";
 	const std::string mid = lost ? "!! CANNOT BE WON  [X] END IT"

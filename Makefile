@@ -8,7 +8,7 @@ CXX      ?= g++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
 RAYLIB   ?= -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
 
-CORE   := src/core/engine.cpp src/core/engine_combat.cpp src/core/combat.cpp src/core/content.cpp src/core/save.cpp
+CORE   := src/core/engine.cpp src/core/engine_combat.cpp src/core/combat.cpp src/core/daily.cpp src/core/content.cpp src/core/save.cpp
 UI     := src/ui/app.cpp src/ui/cellgrid.cpp
 SIMSRC := sim/main.cpp
 # Every header: editing tunables.h must rebuild everything that includes it.

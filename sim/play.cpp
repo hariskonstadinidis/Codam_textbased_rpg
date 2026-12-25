@@ -7,6 +7,7 @@
 //
 // Actions:  1 2 3   choose a project or upgrade        e   book the evaluation
 //           v1 g2 s1   run valgrind / gdb / strace at bug N
+//           cv1     the same, and calling it: sure that it is Memory (--daily)
 //           x       end a run that can no longer be won
 //
 // A session file is just the seed, the login and the actions so far, so any
@@ -88,7 +89,9 @@ static void screen(const Game &g) {
 	for (int c = 0; c < CAT_COUNT; ++c)
 		std::printf("  %s %s Lv%d (%s does %d)", categoryTag(c), categoryName(c),
 		            g.stats().level[c], toolCommand(c), g.progressFor(c));
-	std::printf("\n\n");
+	std::printf("\n");
+	if (g.boostToday() >= 0) std::printf("today %s does %d more (counted above)\n", toolCommand(g.boostToday()), g.config().boostPay);
+	std::printf("\n");
 
 	if (g.phase() == PHASE_PROJECT_SELECT) {
 		std::printf("Which one do you take on next?  (you cannot see their bugs yet)\n");
@@ -121,7 +124,7 @@ static void screen(const Game &g) {
 			if (lv + 1 == 2 && g.newCombat())
 				std::printf("3 work instead of 2, and %s.\n", c == TOOL_VALGRIND ? "it cleans both bugs"
 				            : c == TOOL_GDB ? "it holds both bugs" : "it does 2 on the other bug");
-			else if (lv + 1 == 2) std::printf("2 progress per day instead of 1.\n");
+			else if (lv + 1 == 2) std::printf("%d progress per day instead of %d.\n", g.baseProgress(c) + 1, g.baseProgress(c));
 			else std::printf("every %s bug is named before you start; others are ruled out.\n",
 			                 categoryTag(c));
 		}
@@ -146,6 +149,9 @@ static void screen(const Game &g) {
 				for (int c = 0; c < CAT_COUNT; ++c)
 					if (!b.ruledOut[c]) std::printf(" %s", categoryTag(c));
 				std::printf("\n");
+				if (g.knownFirst(i)) std::printf("    known before the first hit: that one does %d more\n", g.config().callPay);
+				if (g.canCall(i)) std::printf("    sure? c before the command, as in cv%d: right +%d progress, wrong and it needs %d more\n",
+				                              i + 1, g.config().callPay, g.config().callCost);
 			}
 			if (!b.fixed && b.traits.rate && g.config().telegraphs) {
 				const bool capped = b.extra >= g.escalationCap();
@@ -206,11 +212,14 @@ static bool act(Game &g, const std::string &s) {
 			a.kind = ACT_HACK;
 			a.bug = s[1] - '1';
 		} else {
-			const char *tools = "vgs", *t = std::strchr(tools, s[0]);
-			if (s.size() != 2 || !t || !*t || s[1] < '1' || s[1] > '9') return false;
+			const bool call = s[0] == 'c';
+			const std::string k = call ? s.substr(1) : s;
+			const char *tools = "vgs", *t = k.empty() ? nullptr : std::strchr(tools, k[0]);
+			if (k.size() != 2 || !t || !*t || k[1] < '1' || k[1] > '9') return false;
+			a.call = call;
 			a.kind = ACT_COMMAND;
 			a.tool = static_cast<int>(t - tools);
-			a.bug = s[1] - '1';
+			a.bug = k[1] - '1';
 		}
 	} else {
 		return false;
@@ -221,7 +230,7 @@ static bool act(Game &g, const std::string &s) {
 int main(int argc, char **argv) {
 	std::string session, user = "student";
 	uint64_t seed = 0;
-	bool haveSeed = false, fresh = false, newCombat = false;
+	bool haveSeed = false, fresh = false, newCombat = false, daily = false;
 	std::vector<std::string> actions;
 	for (int i = 1; i < argc; ++i) {
 		const std::string a = argv[i];
@@ -229,6 +238,7 @@ int main(int argc, char **argv) {
 		else if (a == "--seed" && i + 1 < argc) { seed = std::strtoull(argv[++i], nullptr, 10); haveSeed = true; }
 		else if (a == "--user" && i + 1 < argc) user = argv[++i];
 		else if (a == "--new-combat") newCombat = true; // with --session: every time
+		else if (a == "--daily") daily = true; // the same
 		else if (a == "new") fresh = true;
 		else if (a.compare(0, 2, "--") == 0) { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
 		else actions.push_back(a);
@@ -252,7 +262,7 @@ int main(int argc, char **argv) {
 			std::chrono::high_resolution_clock::now().time_since_epoch().count()) % 1000000000ull;
 
 	Game g;
-	g.startRun(user, seed, newCombat ? newCombatConfig() : Config());
+	g.startRun(user, seed, newCombat ? newCombatConfig() : daily ? dailyConfig() : Config());
 	g.dismissBoot();
 	const std::string intro =
 		"MILESTONE 1\nThree projects. One deadline. You pick the order.\n"

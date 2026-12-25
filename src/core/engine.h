@@ -1,11 +1,13 @@
 #pragma once
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "combat.h"
 #include "content.h"
+#include "daily.h"
 #include "rng.h"
 #include "types.h"
 
@@ -57,6 +59,18 @@ public:
 
 	// Progress one command of the given category would deal right now.
 	int  progressFor(int category) const;
+	int  baseProgress(int category) const; // without today's boost
+
+	// Daily rules only.
+	bool daily()      const { return cfg_.dailyBoost || cfg_.callIt; }
+	int  boostOn(int day) const;           // the command boosted that day, or -1
+	int  boostToday() const { return boostOn(day_); }
+	// Its type is not on the screen yet, and `tool` (if given) not crossed out.
+	bool canCall(int bug, int tool = -1) const;
+	// It is, and nothing has hit it yet: the first hit does more, as after a
+	// right call.  So finding out what a bug is never costs a player anything.
+	bool knownFirst(int bug) const;
+	Action perfectDaily() const;           // the next step of the best line
 	// Total progress the given bug on the board needs, escalation included.
 	int  needFor(int bugIndex) const;
 	// Cheapest possible day count for this project given the levels held now.
@@ -123,7 +137,7 @@ private:
 	void  applyDuckPassive();
 	int   gainAt(int level) const;     // progress of one hit, gear included
 	void  payEvalPoints();
-	void  doCommand(int tool, int bug);
+	void  doCommand(int tool, int bug, bool call);
 	void  doStrike(int tool, int bug);        // the same, in the new combat
 	void  readBoard(const DuelBoard &b);
 	void  tellNight(const Strike &s);
@@ -139,6 +153,11 @@ private:
 	void  hintAtOthers(int target);
 	void  warnIfLost();
 	void  dealTraits(int attempt);
+	void  planDaily();
+	void  tellMorning();
+	int   minDaysDaily() const;
+	DailyState dailyState() const;
+	unsigned remainingMask() const;
 	void  openBonus();
 	void  doHack(int bug);
 	bool  hackCaught();
@@ -189,6 +208,7 @@ private:
 	BugTraits        traits_[8][4];          // how each of them behaves this run
 	int              hackOdds_[8]   = {0};
 	bool             strict_[8]     = {false}; // this one reads the code
+	std::shared_ptr<DailyPlanner> plan_;     // daily rules: knows this run's answers
 	int              redeals_      = 0;
 	bool             lostShown_    = false;
 	bool             firstFree_    = false;

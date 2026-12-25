@@ -57,6 +57,20 @@ struct Config {
 	bool hacks               = true;
 	int  hackOdds[3]         = {2, 3, 4};
 
+	// --- The daily rules (TUNING.md, iteration 20) -----------------------
+	// Off in the shipped game; dailyConfig() turns them on together.
+	// Every morning one command is boosted: a hit does this much more.  Which
+	// one is dealt with the run, and shown before anything is chosen.
+	bool dailyBoost          = false;
+	int  boostPay            = 1;
+	// A bug whose type is not on the screen yet can be called: say which
+	// command finds it.  Right, the hit does more.  Wrong, the bug grows.
+	// The first hit on a bug whose type is known does more by itself.
+	bool callIt              = false;
+	int  callPay             = 1;
+	int  callCost            = 1;
+	int  extraHealth         = 0;   // progress every bug needs on top
+
 	// --- Skills (spec 5) -------------------------------------------------
 	int  maxLevel            = 3;
 	int  progressAtLv1       = 1;   // two hits to kill a bug
@@ -116,6 +130,16 @@ inline Config newCombatConfig() {
 	c.linkPercent       = 0;     // tonight's attacks take the place of links,
 	c.telegraphs        = false; // of spreading,
 	c.valgrindHints     = false; // and side effects that of the hint
+	return c;
+}
+
+// Today's game with something new every morning: the switch in the settings.
+inline Config dailyConfig() {
+	Config c;
+	c.milestoneDeadline = 10;
+	c.dailyBoost        = true;
+	c.callIt            = true;
+	c.extraHealth       = 1;
 	return c;
 }
 

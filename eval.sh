@@ -46,7 +46,7 @@ SECONDS=0
 # --- build ---------------------------------------------------------------------
 BASE="-std=c++17 -Wall -Wextra"
 SAN="-O2 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
-CORE="src/core/engine.cpp src/core/engine_combat.cpp src/core/combat.cpp src/core/content.cpp src/core/save.cpp"
+CORE="src/core/engine.cpp src/core/engine_combat.cpp src/core/combat.cpp src/core/daily.cpp src/core/content.cpp src/core/save.cpp"
 NEWEST_HEADER=$(ls -t src/*/*.h sim/*.h tests/*.h | head -1)
 
 slot() { while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done; }
@@ -70,11 +70,11 @@ link() {
 
 build() {
 	local s
-	for s in $CORE sim/main.cpp sim/play.cpp tests/fairness.cpp tests/combat.cpp; do obj opt "$s" -O2; done
+	for s in $CORE sim/main.cpp sim/play.cpp tests/fairness.cpp tests/combat.cpp tests/daily.cpp; do obj opt "$s" -O2; done
 	if [ "$MODE" = fast ]; then
 		for s in $CORE src/ui/cellgrid.cpp tests/unit.cpp; do obj dbg "$s" -O0; done
 	else
-		for s in $CORE src/ui/cellgrid.cpp tests/unit.cpp tests/fuzz.cpp tests/combat.cpp; do obj san "$s" $SAN; done
+		for s in $CORE src/ui/cellgrid.cpp tests/unit.cpp tests/fuzz.cpp tests/combat.cpp tests/daily.cpp; do obj san "$s" $SAN; done
 		for s in tests/solve.cpp; do obj opt "$s" -O2; done
 	fi
 	NATIVE=0
@@ -89,12 +89,14 @@ build() {
 	link opt codam-play "$CORE sim/play.cpp"
 	link opt fairness   "$CORE tests/fairness.cpp" -pthread
 	link opt combat     "$CORE tests/combat.cpp" -pthread
+	link opt daily      "$CORE tests/daily.cpp" -pthread
 	if [ "$MODE" = fast ]; then
 		link dbg unit "$CORE src/ui/cellgrid.cpp tests/unit.cpp"
 	else
 		link san unit "$CORE src/ui/cellgrid.cpp tests/unit.cpp" $SAN
 		link san fuzz "$CORE tests/fuzz.cpp" $SAN
 		link san combat-san "$CORE tests/combat.cpp" $SAN -pthread
+		link san daily-san "$CORE tests/daily.cpp" $SAN -pthread
 		link opt solve "$CORE tests/solve.cpp"
 	fi
 	if [ $NATIVE = 1 ]; then
@@ -151,6 +153,8 @@ if [ "$MODE" = fast ]; then
 	run balance "$B/codam-sim" --gate -n 2000 --jobs "$JOBS" "${RULES[@]}"
 	run combat "$B/combat" --rules --proof 2000 --fuzz 5000 --jobs "$JOBS"
 	run newbalance "$B/codam-sim" --new-combat --gate -n 2000 --jobs "$JOBS"
+	run daily "$B/daily" --rules --proof 2000 --fuzz 5000 --jobs "$JOBS"
+	run dailybalance "$B/codam-sim" --daily --gate -n 2000 --jobs "$JOBS"
 	row "$(verdict passed unit)" "unit tests" "$(tail -1 "$LOG/unit")"
 	row "$(verdict passed fairness)" "fairness proof" "$(grep -E '^  product' "$LOG/fairness" | sed 's/^ *//')"
 	row "$(verdict passed balance)" "balance n=2000" "(early warning; the gate uses n=20000)"
@@ -158,7 +162,10 @@ if [ "$MODE" = fast ]; then
 	row "$(verdict passed combat)" "new combat, rules" "$(tail -1 "$LOG/combat")"
 	row "$(verdict passed newbalance)" "new combat, n=2000" "(early warning; the gate uses n=20000)"
 	sed 1d "$LOG/newbalance"
-	for n in unit fairness combat; do passed $n || grep -E 'FAIL|BROKEN|unknown|unbeatable' "$LOG/$n" | head -8; done
+	row "$(verdict passed daily)" "daily rules" "$(tail -1 "$LOG/daily")"
+	row "$(verdict passed dailybalance)" "daily rules, n=2000" "(early warning; the gate uses n=20000)"
+	sed 1d "$LOG/dailybalance"
+	for n in unit fairness combat daily; do passed $n || grep -E 'FAIL|BROKEN|unknown|unbeatable' "$LOG/$n" | head -8; done
 	echo "time: build ${BUILD_S}s, total ${SECONDS}s"
 	exit $FAILED
 fi
@@ -191,6 +198,13 @@ start balance "$B/codam-sim" --gate -n 20000 --jobs "$SIM_JOBS" "${RULES[@]}"
 [ ${#RULES[@]} -eq 0 ] && start gear "$B/codam-sim" --gear-curve -n 5000 --jobs "$SIM_JOBS"
 start unseen "$B/codam-sim" --gate -n 20000 --seed-offset $UNSEEN --jobs "$SIM_JOBS" "${RULES[@]}"
 start fuzz fuzz_shards
+wait
+# The daily rules, a switch in today's game.  Its pages are tested with the rest.
+start daily "$B/daily" --rules --proof 20000 --fuzz 100000 --jobs "$SIM_JOBS"
+start dailysan "$B/daily-san" --rules --proof 300 --fuzz 5000 --jobs "$SIM_JOBS"
+start dailybalance "$B/codam-sim" --daily --gate -n 20000 --jobs "$SIM_JOBS"
+start dailyunseen "$B/codam-sim" --daily --gate -n 20000 --seed-offset $UNSEEN --jobs "$SIM_JOBS"
+start dailygear "$B/codam-sim" --daily --gear-curve -n 5000 --jobs "$SIM_JOBS"
 wait
 # The separate version with the new combat: its own proof, bands and pages.
 if [ $WEB_OK = 1 ]; then
@@ -241,6 +255,19 @@ pages() { # pages LOGNAME PREFIX
 pages browser ""
 
 echo
+echo "the daily rules (a switch in the settings):"
+for n in daily dailysan; do
+	name="rules and proof"; [ $n = dailysan ] && name="with ASan+UBSan"
+	row "$(verdict passed $n)" "$name" "$(tail -1 "$LOG/$n")"
+	passed $n || grep -E 'FAIL|ERROR|runtime error' "$LOG/$n" | sort | uniq -c | head -8 | sed 's/^/        /'
+done
+for n in dailybalance dailyunseen dailygear; do
+	case $n in dailybalance) name="balance n=20000" ;; dailyunseen) name="unseen seeds" ;; *) name="gear" ;; esac
+	row "$(verdict passed $n)" "$name" "$(head -1 "$LOG/$n")"
+	sed 1d "$LOG/$n" | sed 's/^/      /'
+done
+
+echo
 echo "the separate version with the new combat:"
 for n in combat combatsan; do
 	name="rules and proof"; [ $n = combatsan ] && name="with ASan+UBSan"
@@ -259,7 +286,7 @@ row MANUAL "blind playtest" "5 fresh agents via build/eval/codam-play (--session
 row MANUAL "stability" "3 all-green rounds in a row with no new P0/P1 (see results.tsv)"
 
 printf '\ntime: build %ss, web build %ss, checks %ss (' "$BUILD_S" "$WEB_S" $((SECONDS - T_WEB - WEB_S))
-for n in fairness unit balance gear unseen fuzz browser combat combatsan newbalance newunseen newbrowser; do
+for n in fairness unit balance gear unseen fuzz browser combat combatsan newbalance newunseen newbrowser daily dailysan dailybalance dailyunseen dailygear; do
 	[ -f "$LOG/$n.s" ] && printf '%s %ss ' "$n" "$(cat "$LOG/$n.s")"
 done
 printf ')\nlogs: %s   screenshots: %s\n' "$LOG" "$B/web"

@@ -473,7 +473,7 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 		return true;
 	}
 	if (ui.app == APP_INTRA && tryFolder(ui, c)) return true;
-	if (ui.app == APP_SETTINGS && c >= '1' && c <= '6') {
+	if (ui.app == APP_SETTINGS && c >= '1' && c <= (ui.cfg.newCombat ? '6' : '7')) {
 		Settings &s = ui.set;
 		switch (c) {
 			case '1': s.muted = !s.muted; break;
@@ -482,6 +482,7 @@ static bool handleDesktop(Ui &ui, const Keys &k) {
 			case '4': s.scanlines = !s.scanlines; break;
 			case '5': s.glow = !s.glow; break;
 			case '6': s.reducedMotion = !s.reducedMotion; break;
+			case '7': ui.switchRules(); break;
 		}
 		s.store();
 		return true;
@@ -558,23 +559,27 @@ static void handleInput(Ui &ui, const Keys &k, bool &quit) {
 			if (k.left || k.right) {
 				for (int b = 0; b < ui.game.openBugs(); ++b) {
 					const int cand = (ui.targetBug + 1 + b) % ui.game.openBugs();
-					if (!e.bugs[cand].fixed) { ui.targetBug = cand; break; }
+					if (!e.bugs[cand].fixed) { ui.targetBug = cand; ui.sure = false; break; }
 				}
 			}
 			for (size_t i = 0; i < k.chars.size(); ++i) {
 				const char c = static_cast<char>(::tolower(k.chars[i]));
 				if (c >= '1' && c <= '0' + ui.game.openBugs()) {
 					const int b = c - '1';
-					if (!e.bugs[b].fixed) ui.targetBug = b;
+					if (!e.bugs[b].fixed && b != ui.targetBug) { ui.targetBug = b; ui.sure = false; }
 				} else if (c == 'v' || c == 'g' || c == 's') {
 					Action a; a.kind = ACT_COMMAND; a.bug = ui.targetBug;
 					a.tool = (c == 'v') ? TOOL_VALGRIND : (c == 'g') ? TOOL_GDB : TOOL_STRACE;
+					a.call = ui.calling() && ui.game.canCall(a.bug, a.tool);
 					ui.doAction(a);
 					return;
 				} else if (c == 'd' && ui.hackTarget() >= 0) {
 					Action a; a.kind = ACT_HACK; a.bug = ui.hackTarget();
 					ui.doAction(a);
 					return;
+				} else if (c == 'c' && ui.game.canCall(ui.targetBug)) {
+					ui.sure = !ui.sure;
+					ui.skipReveal();
 				} else if (c == '?') {
 					ui.tips = !ui.tips;
 					ui.skipReveal();
@@ -669,6 +674,7 @@ static void publish(Ui &ui) {
 	                               "encounter", "upgrade", "summary", "blackhole"};
 	platformPublish(kPhase[ui.game.phase()], ui.seed, ui.rec.runs, ui.game.day(),
 	                ui.set.muted ? 0 : ui.set.uiVolume, ui.set.muted ? 0 : ui.set.typingVolume,
+	                ui.game.boostToday() >= 0 ? toolCommand(ui.game.boostToday()) : "",
 	                ui.targets, ui.grid.cols(), ui.grid.rows());
 }
 
@@ -815,7 +821,7 @@ int runApp(int argc, char **argv) {
 	gApp = &app;
 	Ui &ui = app.ui;
 
-	bool seedGiven = false;
+	bool seedGiven = false, daily = false;
 #if defined(CODAM_NEW_COMBAT)
 	ui.cfg = newCombatConfig(); // the separate version: make web-new
 #endif
@@ -830,7 +836,8 @@ int runApp(int argc, char **argv) {
 		                                                app.scripted = true;
 		                                                ui.scripted = true;
 		                                                ui.forceStill = true; }
-		else if (a == "--deadline"   && i + 1 < argc) ui.cfg.milestoneDeadline = std::atoi(argv[++i]);
+		else if (a == "--deadline"   && i + 1 < argc) ui.cfg.milestoneDeadline = ui.deadlineForced = std::atoi(argv[++i]);
+		else if (a == "--daily")                      daily = true;
 		else if (a == "--gear"       && i + 1 < argc) ui.gearForced = static_cast<int>(std::strtoul(argv[++i], nullptr, 0) & Loadout::ALL);
 		else if (a == "--new-combat")                 ui.cfg = newCombatConfig();
 		else if (a == "--reduced-motion")             ui.forceStill = true;
@@ -859,6 +866,8 @@ int runApp(int argc, char **argv) {
 	if (!ui.scripted) app.speaker.open();
 
 	ui.set.load();
+	if (daily) ui.set.daily = true;
+	ui.takeRules();
 	if (platformReducedMotion()) ui.forceStill = true;
 	loadSave(ui.loginBuf.empty() ? "student" : ui.loginBuf, ui.rec, ui.saveGame());
 

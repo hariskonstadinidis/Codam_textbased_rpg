@@ -36,7 +36,8 @@ struct RunOutcome {
 
 // `out` is reset first, so a login with no record never inherits another's.
 // On the web the record lives in localStorage; natively in ./saves/.
-// `game` keeps the records of a separate version apart (kNewCombat).
+// `game` keeps the records of a separate version apart (kNewCombat, kDaily).
+static const char *const kDaily = "daily-";
 static const char *const kNewCombat = "new-combat-"; // no user name can hold a '-'
 bool loadSave(const std::string &user, SaveRecord &out, const std::string &game = "");
 bool storeSave(const std::string &user, const SaveRecord &rec, const std::string &game = "");

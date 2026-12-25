@@ -79,11 +79,12 @@ static double entropy(const Prior &pr) {
 }
 
 // Expected progress, capped at what the bug still needs -- overkill is waste.
-static double actionValue(const Game &g, int bugIdx, int tool, const Prior &pr) {
+static double actionValue(const Game &g, int bugIdx, int tool, const Prior &pr, bool call = false) {
 	const BugState &b = g.encounter().bugs[bugIdx];
 	const int need = g.needFor(bugIdx) - b.progress;
-	const int gain = g.hiddenBy(bugIdx) >= 0 ? 0 : std::min(g.progressFor(toolCategory(tool)), need);
+	const int gain = g.hiddenBy(bugIdx) >= 0 ? 0 : std::min(g.progressFor(toolCategory(tool)) + (call || g.knownFirst(bugIdx) ? g.config().callPay : 0), need);
 	double v = pr.p[toolCategory(tool)] * gain;
+	if (call) v -= (1.0 - pr.p[toolCategory(tool)]) * g.config().callCost;
 	if (gain >= need) v += 0.01 * pr.p[toolCategory(tool)]; // closing beats chipping
 	return v;
 }
@@ -121,13 +122,37 @@ struct TurnClass {
 
 static const double kCloseBand = 0.35; // days
 
-static TurnClass measureTurn(const Game &g, bool readsSymptoms, bool trusts) {
-	SolverSetup setup = setupFor(g, readsSymptoms, trusts);
+// What every button is worth from here.  It depends on the setup and the state
+// alone, and the same boards come up thousands of times, so it is remembered
+// (per thread).
+static const std::vector<ActionValue> &solved(const SolverSetup &setup, const StateVec &r, const StateVec &e,
+                                              const StateVec &m) {
+	std::string key;
+	auto put = [&key](const void *p, size_t n) { key.append(static_cast<const char *>(p), n); };
+	put(&setup.bugCount, sizeof(setup.bugCount));
+	for (int b = 0; b < setup.bugCount; ++b) {
+		put(setup.q[b], sizeof(setup.q[b]));
+		const int v[7] = {setup.need[b], setup.escalationRate[b], setup.escalated[b], r[b], e[b], m[b],
+		                  setup.link[b]};
+		put(v, sizeof(v));
+	}
+	put(setup.gain, sizeof(setup.gain));
+	const int rest[] = {setup.cap, setup.telegraphs, setup.hints, setup.boost, setup.boostPay, setup.callPay, setup.callCost};
+	put(rest, sizeof(rest));
+	static thread_local std::unordered_map<std::string, std::vector<ActionValue> > seen;
+	const auto hit = seen.find(key);
+	if (hit != seen.end()) return hit->second;
 	EncounterSolver solver(setup);
-	StateVec r, e, m;
-	initialState(g, setup, r, e, m);
 	std::vector<ActionValue> av;
 	solver.actions(r, e, m, av);
+	return seen[key] = av;
+}
+
+static TurnClass measureTurn(const Game &g, bool readsSymptoms, bool trusts) {
+	SolverSetup setup = setupFor(g, readsSymptoms, trusts);
+	StateVec r, e, m;
+	initialState(g, setup, r, e, m);
+	const std::vector<ActionValue> &av = solved(setup, r, e, m);
 
 	TurnClass tc = {0.0, 0, false, false, false};
 	if (av.empty()) return tc;
@@ -171,19 +196,21 @@ enum StratId {
 	                    // (lay-expert), who benefits more from Lv3's passive.
 	S_LAYHONEST,   // lay-expert that never hacks
 	S_LAYHACKER,   // lay-expert that hacks whenever it can
+	S_LAYSHY,      // daily rules: lay-expert that never calls a type
+	S_LAYSURE,     // lay-expert that always calls one
 	S_PERFECT,     // knows every category outright
 	S_COUNT
 };
 
 static const char *kStratName[S_COUNT] = {
 	"random", "stubborn", "one-note", "lay", "lay-expert", "lay-trusting",
-	"coder", "coder-expert", "coder-expert-stack", "lay-expert-stack", "lay-honest", "lay-hacker", "perfect"
+	"coder", "coder-expert", "coder-expert-stack", "lay-expert-stack", "lay-honest", "lay-hacker", "lay-shy", "lay-sure", "perfect"
 };
 
 // Everyone who plans.
 static bool isExpert(StratId s) {
 	return s == S_LAYEXPERT || s == S_LAYTRUST || s == S_CODEEXPERT || s == S_LAYHONEST ||
-	       s == S_LAYHACKER || s == S_LAYEXPERT_STACK || s == S_CODEEXPERT_STACK;
+	       s == S_LAYHACKER || s == S_LAYSHY || s == S_LAYSURE || s == S_LAYEXPERT_STACK || s == S_CODEEXPERT_STACK;
 }
 
 static bool readsSymptoms(StratId s) {
@@ -220,10 +247,12 @@ static Action pickCommandByValue(const Game &g, bool readsSymptoms) {
 		Prior pr = priorFor(g, b, readsSymptoms);
 		for (int t = 0; t < TOOL_COUNT; ++t) {
 			if (projectDef(g.encounter().project).toolDisabled[t]) continue;
-			double v = actionValue(g, b, t, pr);
-			// Break exact ties toward the option that teaches you more.
-			v += 1e-4 * actionInfo(g, b, t, pr);
-			if (v > bestV) { bestV = v; best.bug = b; best.tool = t; }
+			for (int call = 0; call <= (g.canCall(b) ? 1 : 0); ++call) {
+				double v = actionValue(g, b, t, pr, call != 0);
+				// Break exact ties toward the option that teaches you more.
+				v += 1e-4 * actionInfo(g, b, t, pr);
+				if (v > bestV) { bestV = v; best.bug = b; best.tool = t; best.call = call != 0; }
+			}
 		}
 	}
 	return best;
@@ -232,8 +261,9 @@ static Action pickCommandByValue(const Game &g, bool readsSymptoms) {
 // Plays the encounter exactly as well as it can be played given only what a
 // player is allowed to know.  The gap between this and `informed` is the room
 // the game leaves for skill.
+enum Calling { CALL_WEIGHED, CALL_NEVER, CALL_ALWAYS };
 static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient = false,
-                            bool trusts = false) {
+                            bool trusts = false, Calling how = CALL_WEIGHED) {
 	SolverSetup setup = setupFor(g, readsSymptoms, trusts);
 	if (omniscient) {
 		// Collapse the prior onto the truth: the perfect player knows.
@@ -246,33 +276,14 @@ static Action solverCommand(const Game &g, bool readsSymptoms, bool omniscient =
 	StateVec r, e, m;
 	initialState(g, setup, r, e, m);
 
-	// The answer depends only on the setup and the state, and the same boards
-	// come up thousands of times, so remember it (per thread).
-	std::string key;
-	auto put = [&key](const void *p, size_t n) { key.append(static_cast<const char *>(p), n); };
-	put(&setup.bugCount, sizeof(setup.bugCount));
-	for (int b = 0; b < setup.bugCount; ++b) {
-		put(setup.q[b], sizeof(setup.q[b]));
-		const int v[7] = {setup.need[b], setup.escalationRate[b], setup.escalated[b], r[b], e[b], m[b],
-		                  setup.link[b]};
-		put(v, sizeof(v));
-	}
-	put(setup.gain, sizeof(setup.gain));
-	put(&setup.cap, sizeof(setup.cap));
-	put(&setup.telegraphs, sizeof(setup.telegraphs));
-	put(&setup.hints, sizeof(setup.hints));
-	static thread_local std::unordered_map<std::string, Action> seen;
-	const auto hit = seen.find(key);
-	if (hit != seen.end()) return hit->second;
-
-	EncounterSolver solver(setup);
-	std::vector<ActionValue> av;
-	solver.actions(r, e, m, av);
+	const std::vector<ActionValue> &av = solved(setup, r, e, m);
 	Action a; a.kind = ACT_COMMAND; a.bug = 0; a.tool = 0;
 	double best = 1e18;
-	for (size_t i = 0; i < av.size(); ++i)
-		if (av[i].days < best) { best = av[i].days; a.bug = av[i].bug; a.tool = av[i].tool; }
-	seen[key] = a;
+	for (size_t i = 0; i < av.size(); ++i) {
+		if (how == CALL_NEVER && av[i].call) continue;
+		if (how == CALL_ALWAYS && !av[i].call && g.canCall(av[i].bug)) continue;
+		if (av[i].days < best) { best = av[i].days; a.bug = av[i].bug; a.tool = av[i].tool; a.call = av[i].call; }
+	}
 	return a;
 }
 
@@ -356,13 +367,11 @@ static Action bonusOrPass(const Game &g, bool readsSymptoms, bool trusts) {
 	const SolverSetup setup = setupFor(g, readsSymptoms, trusts, true);
 	StateVec r, e, m;
 	initialState(g, setup, r, e, m, true);
-	EncounterSolver solver(setup);
-	std::vector<ActionValue> av;
-	solver.actions(r, e, m, av);
+	const std::vector<ActionValue> &av = solved(setup, r, e, m);
 	Action a; a.kind = ACT_COMMAND; a.bug = g.encounter().bugCount;
 	double best = 1e18;
 	for (size_t i = 0; i < av.size(); ++i)
-		if (av[i].days < best) { best = av[i].days; a.tool = av[i].tool; }
+		if (av[i].days < best) { best = av[i].days; a.tool = av[i].tool; a.call = av[i].call; }
 	return best < later - 1e-9 ? a : pass();
 }
 
@@ -371,9 +380,7 @@ static double daysToClear(const Game &g, bool readsSymptoms, bool trusts) {
 	SolverSetup setup = setupFor(g, readsSymptoms, trusts);
 	StateVec r, e, m;
 	initialState(g, setup, r, e, m);
-	EncounterSolver solver(setup);
-	std::vector<ActionValue> av;
-	solver.actions(r, e, m, av);
+	const std::vector<ActionValue> &av = solved(setup, r, e, m);
 	double best = av.empty() ? 0.0 : 1e18;
 	for (size_t i = 0; i < av.size(); ++i) best = std::min(best, av[i].days);
 	return best;
@@ -565,7 +572,7 @@ static Action duelAction(StratId s, const Game &g, StratMemory &mem) {
 static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem) {
 	std::vector<Action> legal = g.legalActions();
 
-	if (s == S_PERFECT) return g.config().newCombat ? perfectDuel(g) : perfectAction(g);
+	if (s == S_PERFECT) return g.config().newCombat ? perfectDuel(g) : g.daily() ? g.perfectDaily() : perfectAction(g);
 
 	if (s == S_RANDOM) {
 		// Including EVALUATE, so random finds the -42 gag now and then.
@@ -670,6 +677,8 @@ static Action chooseAction(StratId s, const Game &g, Rng &rng, StratMemory &mem)
 		return a;
 	}
 
+	if (s == S_LAYSHY || s == S_LAYSURE)
+		return solverCommand(g, false, false, false, s == S_LAYSHY ? CALL_NEVER : CALL_ALWAYS);
 	if (s == S_LAYEXPERT || s == S_LAYEXPERT_STACK || s == S_LAYHONEST || s == S_LAYHACKER) return solverCommand(g, false);
 	if (s == S_LAYTRUST) return solverCommand(g, false, false, true);
 	if (s == S_CODEEXPERT || s == S_CODEEXPERT_STACK) return solverCommand(g, true);
@@ -717,6 +726,7 @@ struct Stats {
 	// always win? See GAME_DESIGN_AUDIT.md, trait 4.
 	long long upgradeRuns = 0, upgradeStacked = 0;
 	long long epSum = 0; // Eval Points paid out
+	long long calls = 0, callsRight = 0, canCallTurns = 0; // daily rules
 };
 
 static void runOne(StratId s, uint64_t seed, const Config &cfg, const Loadout &gear, Stats &st,
@@ -778,6 +788,7 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, const Loadout &g
 		if (a.kind == ACT_UPGRADE && upgradeCount < 2) upgradePicks[upgradeCount++] = a.skill;
 		if (a.kind == ACT_COMMAND) {
 			st.toolUse[a.tool]++;
+			if (g.canCall(a.bug)) st.canCallTurns++;
 			if (a.bug == g.encounter().bugCount) st.bonusDays++;
 			if (g.encounter().project != lastProject) {
 				if (lastProject >= 0) {
@@ -819,6 +830,8 @@ static void runOne(StratId s, uint64_t seed, const Config &cfg, const Loadout &g
 	st.hacksCaught += g.record().hacksCaught;
 	st.runs++;
 	st.epSum += g.record().epEarned;
+	st.calls += g.record().calls;
+	st.callsRight += g.record().callsRight;
 	if (cfg.newCombat && g.redeals() == g.dealTries()) st.undealt++;
 	st.perfectSum += g.perfectDays();
 	if (g.record().cheatSeen) st.cheats++;
@@ -871,6 +884,7 @@ static void merge(Stats &a, const Stats &b) {
 		a.tieEsc2ByRate[k]   += b.tieEsc2ByRate[k];
 	}
 	a.epSum += b.epSum;
+	a.calls += b.calls; a.callsRight += b.callsRight; a.canCallTurns += b.canCallTurns;
 	a.upgradeRuns += b.upgradeRuns; a.upgradeStacked += b.upgradeStacked;
 }
 
@@ -908,6 +922,7 @@ static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
 		{S_CODEEXPERT, 90.0,  97.0, true},
 		{S_STUBBORN,    0.0,   1.0, false},
 		{S_ONENOTE,     0.0,   1.0, false},
+		{S_PERFECT,   100.0, 100.0, false},
 	};
 	// The new combat has the bands its plan asked for (TUNING.md, iteration 18).
 	static const Band kCombat[] = {
@@ -917,13 +932,16 @@ static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
 		{S_ONENOTE,     0.0,   5.0, false},
 		{S_PERFECT,   100.0, 100.0, false},
 	};
+	// The daily rules are held to today's bands, and to a run nobody is dealt in vain.
 	const Band *const kBands = cfg.newCombat ? kCombat : kShipped;
-	const size_t bands = cfg.newCombat ? sizeof(kCombat) / sizeof(kCombat[0]) : sizeof(kShipped) / sizeof(kShipped[0]);
+	size_t bands = cfg.newCombat ? sizeof(kCombat) / sizeof(kCombat[0]) : sizeof(kShipped) / sizeof(kShipped[0]);
+	const bool daily = cfg.dailyBoost && cfg.callIt;
+	if (!daily && !cfg.newCombat) --bands; // the fairness proof has every setup of these
 	bool ok = true;
 	std::printf("gate n=%d seed-offset=%llu\n", n, static_cast<unsigned long long>(offset));
 	for (size_t k = 0; k < bands; ++k) {
 		const Band &b = kBands[k];
-		const bool weigh = cfg.newCombat && b.s == S_LAYEXPERT; // and how real its choices are
+		const bool weigh = (cfg.newCombat || daily) && b.s == S_LAYEXPERT; // and how real its choices are
 		const Stats st = runMany(b.s, cfg, n, offset, jobs, weigh);
 		const double win = st.runs ? 100.0 * st.wins / st.runs : 0.0;
 		bool good = st.runs > 0 && win >= b.lo && win <= b.hi;
@@ -941,11 +959,26 @@ static bool runGate(const Config &cfg, int n, uint64_t offset, int jobs) {
 		if (weigh) {
 			const double d = st.turns ? 100.0 * st.close / st.turns : 0.0;
 			const bool real = d > 20.0 && !st.undealt;
-			std::printf("  DECISION %.2f%% (over 20; %.2f%% by the length of one command)  ties %.1f%%  runs without attacks %lld  %s\n",
+			if (daily) std::printf("  DECISION %.2f%% (over 20)  ties %.1f%%  %s\n", d,
+			                       st.turns ? 100.0 * st.tie / st.turns : 0.0, real ? "ok" : "OUT OF BAND");
+			else std::printf("  DECISION %.2f%% (over 20; %.2f%% by the length of one command)  ties %.1f%%  runs without attacks %lld  %s\n",
 			            d, st.turns ? 100.0 * st.closeCommand / st.turns : 0.0,
 			            st.turns ? 100.0 * st.tie / st.turns : 0.0, st.undealt, real ? "ok" : "OUT OF BAND");
 			ok = ok && real;
 		}
+	}
+	// So does calling a type.
+	if (daily) {
+		double win[3];
+		const StratId who[3] = {S_LAYEXPERT, S_LAYSHY, S_LAYSURE};
+		for (int k = 0; k < 3; ++k) {
+			const Stats st = runMany(who[k], cfg, n, offset, jobs, false);
+			win[k] = st.runs ? 100.0 * st.wins / st.runs : 0.0;
+		}
+		const bool good = win[0] > win[1] && win[0] > win[2];
+		std::printf("  calls: weighed %.2f%%  never %.2f%%  always %.2f%%  %s\n",
+		            win[0], win[1], win[2], good ? "ok" : "NOT A CHOICE");
+		ok = ok && good;
 	}
 	// The hack has to be a choice: hacking everything must lose to weighing it,
 	// and so must never hacking.
@@ -1048,6 +1081,9 @@ static void report(const char *name, const Stats &s, const Config &cfg) {
 	}
 
 	if (s.epSum) std::printf("               ep avg %.1f a run\n", static_cast<double>(s.epSum) / s.runs);
+
+	if (s.calls) std::printf("               called %.1f%% of the commands that could be, %.1f%% of those right\n",
+	                         100.0 * s.calls / s.canCallTurns, 100.0 * s.callsRight / s.calls);
 
 	long long tot = s.toolUse[0] + s.toolUse[1] + s.toolUse[2];
 	if (tot) {
@@ -1190,6 +1226,12 @@ int main(int argc, char **argv) {
 		else if (a == "--links" && i + 1 < argc)    cfg.linkPercent = std::atoi(argv[++i]);
 		else if (a == "--no-bonus")                 cfg.bonusPart = false;
 		else if (a == "--new-combat")               cfg = newCombatConfig(); // give it first
+		else if (a == "--daily")                    cfg = dailyConfig();     // the same
+		else if (a == "--call-pay" && i + 1 < argc) cfg.callPay = std::atoi(argv[++i]);
+		else if (a == "--call-cost" && i + 1 < argc) cfg.callCost = std::atoi(argv[++i]);
+		else if (a == "--extra-health" && i + 1 < argc) cfg.extraHealth = std::atoi(argv[++i]);
+		else if (a == "--no-calls")                 cfg.callIt = false;
+		else if (a == "--no-boost")                 cfg.dailyBoost = false;
 		else if (a == "--commands" && i + 1 < argc) cfg.milestoneDeadline = std::atoi(argv[++i]);
 		else if (a == "--health" && i + 1 < argc)   cfg.bugHealth = std::atoi(argv[++i]);
 		else if (a == "--hit" && i + 1 < argc)      cfg.hitRight = std::atoi(argv[++i]);
@@ -1248,6 +1290,7 @@ int main(int argc, char **argv) {
 		std::printf("deadline=%-3d telegraphs=%d cap=%d  ",
 		            cfg.milestoneDeadline, cfg.telegraphs ? 1 : 0, cfg.escalationCap);
 		for (int s = 0; s < S_COUNT; ++s) {
+			if (!only.empty() && only.find(std::string(",") + kStratName[s] + ",") == std::string::npos) continue;
 			const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, false, gear);
 			std::printf("%s %5.1f%%  ", kStratName[s], 100.0 * st.wins / st.runs);
 		}
@@ -1263,12 +1306,13 @@ int main(int argc, char **argv) {
 	            cfg.telegraphs ? "on" : "off", cfg.escalationCap);
 
 	for (int s = 0; s < S_COUNT; ++s) {
+		if ((s == S_LAYSHY || s == S_LAYSURE) && !cfg.callIt) continue;
 		if (!only.empty() && only.find(std::string(",") + kStratName[s] + ",") == std::string::npos) continue;
 		const Stats st = runMany(static_cast<StratId>(s), cfg, n, offset, jobs, true, gear);
 		report(kStratName[s], st, cfg);
 		std::printf("\n");
 	}
 
-	if (!cfg.newCombat && only.empty()) reportDecisionWeight(cfg, gear, std::min(n, 4000), offset);
+	if (!cfg.newCombat && !cfg.dailyBoost && only.empty()) reportDecisionWeight(cfg, gear, std::min(n, 4000), offset);
 	return 0;
 }

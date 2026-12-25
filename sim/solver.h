@@ -47,21 +47,26 @@ struct SolverSetup {
 	bool   telegraphs;
 	Link   link[kMaxBugs];          // what bug b does to the others while alive
 	bool   hints;                   // valgrind also tests the other bugs for Memory
+	int    boost = kNoBoost;        // daily rules: the command boosted today
+	int    boostPay = 0, callPay = 0, callCost = 0; // callPay 0: no calling
+	static constexpr int kNoBoost = 3;
+	static constexpr int kHit = 8;     // in a mask, daily rules: hit before
 };
 
 using StateVec = std::array<int, SolverSetup::kMaxBugs>;
 
-struct ActionValue { int bug; int tool; double days; };
+struct ActionValue { int bug; int tool; double days; bool call = false; };
 
 class EncounterSolver {
 public:
 	explicit EncounterSolver(const SolverSetup &s) : s_(s) {}
 
-	double value(const StateVec &r, const StateVec &e, const StateVec &m) {
+	// From a morning on which `d` is boosted.
+	double value(const StateVec &r, const StateVec &e, const StateVec &m, int d = SolverSetup::kNoBoost) {
 		bool any = false;
 		for (int i = 0; i < s_.bugCount; ++i) if (r[i] > 0) any = true;
 		if (!any) return 0.0;
-		const uint64_t key = packKey(r, e, m);
+		const uint64_t key = packKey(r, e, m) * 4 + static_cast<uint64_t>(d);
 		auto it = memo_.find(key);
 		if (it != memo_.end()) return it->second;
 		// Testing a category already ruled out for a bug is a genuine
@@ -70,7 +75,7 @@ public:
 		// to "never do this" instead of recursing forever.
 		memo_[key] = 1e9;
 		std::vector<ActionValue> av;
-		enumerate(r, e, m, av);
+		enumerate(r, e, m, av, d);
 		double best = 1e9;
 		for (size_t i = 0; i < av.size(); ++i) best = std::min(best, av[i].days);
 		memo_[key] = best;
@@ -79,7 +84,7 @@ public:
 
 	void actions(const StateVec &r, const StateVec &e, const StateVec &m,
 	             std::vector<ActionValue> &out) {
-		enumerate(r, e, m, out);
+		enumerate(r, e, m, out, s_.boost);
 	}
 
 	// P(bug `b` is category `c`) given what has been ruled out so far.
@@ -95,9 +100,9 @@ public:
 private:
 	uint64_t packKey(const StateVec &r, const StateVec &e, const StateVec &m) const {
 		uint64_t k = 0;
-		for (int i = 0; i < s_.bugCount; ++i) k = k * 8 + static_cast<uint64_t>(std::min(r[i], 7));
+		for (int i = 0; i < s_.bugCount; ++i) k = k * 16 + static_cast<uint64_t>(std::min(r[i], 15));
 		for (int i = 0; i < s_.bugCount; ++i) k = k * 4 + static_cast<uint64_t>(std::min(e[i], 3));
-		for (int i = 0; i < s_.bugCount; ++i) k = k * 8 + static_cast<uint64_t>(m[i]);
+		for (int i = 0; i < s_.bugCount; ++i) k = k * 16 + static_cast<uint64_t>(m[i]);
 		return k;
 	}
 
@@ -114,15 +119,23 @@ private:
 		}
 	}
 
+	// Nobody knows tomorrow's boost: every command is as likely.
+	double morning(const StateVec &r, const StateVec &e, const StateVec &m) {
+		if (s_.boost == SolverSetup::kNoBoost) return value(r, e, m);
+		double v = 0.0;
+		for (int d = 0; d < CAT_COUNT; ++d) v += value(r, e, m, d) / CAT_COUNT;
+		return v;
+	}
+
 	// What valgrind says about bugs j, j+1, ... other than its target.
 	double hinted(const StateVec &r, const StateVec &e, const StateVec &m, int target, int j) {
 		while (j < s_.bugCount && (j == target || r[j] <= 0)) ++j;
-		if (j >= s_.bugCount) return value(r, e, m);
+		if (j >= s_.bugCount) return morning(r, e, m);
 		const double p = marginal(j, CAT_MEM, m);
 		double v = 0.0;
 		if (p > 0.0) {
 			StateVec nm = m;
-			nm[j] = 1 << CAT_MEM;
+			nm[j] = 1 << CAT_MEM | (m[j] & SolverSetup::kHit);
 			v += p * hinted(r, e, nm, target, j + 1);
 		}
 		if (p < 1.0) {
@@ -134,26 +147,31 @@ private:
 	}
 
 	double after(int tool, int target, const StateVec &r, const StateVec &e, const StateVec &m) {
-		return s_.hints && tool == TOOL_VALGRIND ? hinted(r, e, m, target, 0) : value(r, e, m);
+		return s_.hints && tool == TOOL_VALGRIND ? hinted(r, e, m, target, 0) : morning(r, e, m);
 	}
 
 	void enumerate(const StateVec &r, const StateVec &e, const StateVec &m,
-	               std::vector<ActionValue> &out) {
+	               std::vector<ActionValue> &out, int d) {
+		const bool daily = s_.callPay || s_.boost != SolverSetup::kNoBoost;
 		for (int b = 0; b < s_.bugCount; ++b) {
 			if (r[b] <= 0) continue;
 			for (int t = 0; t < CAT_COUNT; ++t) {
 				const double ph = marginal(b, t, m);
+				bool behind = false;         // (matches Game::hiddenBy)
+				for (int j = 0; j < s_.bugCount; ++j)
+					behind = behind || (j != b && r[j] > 0 && s_.link[j] == LINK_HIDES);
+				const bool named = !((m[b] & 7) & ((m[b] & 7) - 1));
+				if (daily && (ph <= 0.0 || (behind && named))) continue; // a day for nothing
+				for (int call = 0; call <= (s_.callPay && !named && !behind ? 1 : 0); ++call) {
 				double v = 1.0;
 				if (ph > 0.0) {
 					StateVec nr = r, ne = e, nm = m;
-					bool hidden = false;         // (matches Game::hiddenBy)
-					for (int j = 0; j < s_.bugCount; ++j)
-						hidden = hidden || (j != b && r[j] > 0 && s_.link[j] == LINK_HIDES);
-					if (!hidden) nr[b] = std::max(0, r[b] - s_.gain[t]);
+					if (!behind) nr[b] = std::max(0, r[b] - s_.gain[t] - (d == t ? s_.boostPay : 0) - (call || (named && !(m[b] & SolverSetup::kHit)) ? s_.callPay : 0));
 					if (nr[b] == 0 && s_.link[b] == LINK_HELPS)
 						for (int j = 0; j < s_.bugCount; ++j)
 							if (j != b && nr[j] > 0) --nr[j];
 					nm[b] = (1 << t);            // it matched: category known
+					if (s_.callPay && !behind) nm[b] |= SolverSetup::kHit;
 					escalate(b, nr, ne);
 					v += ph * after(t, b, nr, ne, nm);
 				}
@@ -161,11 +179,13 @@ private:
 					StateVec nr = r, ne = e, nm = m;
 					nm[b] = m[b] & ~(1 << t);    // it did not: category ruled out
 					if (nm[b] == 0) continue;    // unreachable, weight is zero
+					if (call) nr[b] += s_.callCost;
 					escalate(b, nr, ne);
 					v += (1.0 - ph) * after(t, b, nr, ne, nm);
 				}
-				ActionValue a; a.bug = b; a.tool = t; a.days = v;
+				ActionValue a; a.bug = b; a.tool = t; a.days = v; a.call = call != 0;
 				out.push_back(a);
+				}
 			}
 		}
 	}
@@ -218,10 +238,14 @@ inline SolverSetup setupFor(const Game &g, bool readsSymptoms, bool trusts = fal
 		s.escalated[slot] = e.bugs[b].extra;
 		s.need[slot] = std::max(0, g.needFor(b) - e.bugs[b].progress);
 	}
-	for (int c = 0; c < CAT_COUNT; ++c) s.gain[c] = g.progressFor(c);
+	for (int c = 0; c < CAT_COUNT; ++c) s.gain[c] = g.baseProgress(c);
 	s.cap        = g.escalationCap();
 	s.telegraphs = g.config().telegraphs;
 	s.hints      = g.config().valgrindHints;
+	if (g.boostToday() >= 0) s.boost = g.boostToday();
+	s.boostPay   = g.config().boostPay;
+	s.callPay    = g.config().callIt ? g.config().callPay : 0;
+	s.callCost   = g.config().callCost;
 	return s;
 }
 
@@ -241,7 +265,8 @@ inline void initialState(const Game &g, const SolverSetup &s, StateVec &r, State
 	for (int b = 0; b < s.bugCount; ++b) {
 		r[b] = s.need[b];
 		e[b] = s.escalated[b];
-		m[b] = maskOf(enc.bugs[bonus ? enc.bugCount : b]);
+		const BugState &bug = enc.bugs[bonus ? enc.bugCount : b];
+		m[b] = maskOf(bug) | (s.callPay && bug.hit ? SolverSetup::kHit : 0);
 	}
 }
 

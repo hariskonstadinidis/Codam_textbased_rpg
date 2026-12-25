@@ -785,6 +785,66 @@ runs played before a piece is owned, buying the cheapest as soon as it can be ha
 about four runs in place of two. A personal best with gear counts the same as one
 without.
 
+## Iteration 20 — the daily rules, a switch
+
+The user asked how to make the fights deeper and more rewarding. Seven ideas went
+through a throwaway model of one project; two were worth building. They are behind
+a switch, so today's game stays as it is: with the switch off the simulator's
+output is the same line for line (3 000 runs, every strategy).
+
+1. **Today's command.** Every morning one command does 1 more progress. Dealt with
+   the run, shown before the choice, and it only ever helps.
+2. **Calling it.** Say you are sure what an unknown bug is, then run the command.
+   Right: 1 more. Wrong: the bug needs 1 more.
+
+Every bug needs 1 more progress, and the deadline is 10 days.
+
+**The real game was not the model.** The model said +2 for a right call and 13
+days. In the real game a player who can read the symptom calls nearly always, and
++2 made calling better than knowing: never calling won 17 to 29% where always
+calling won 45 to 71%. +1 keeps all three apart.
+
+**Knowing more must not cost anything.** As first built, a bug that valgrind's hint
+or the Rubber Duck had named could no longer be called, so the +1 was lost, and
+the Duck made the coder win *less* (98.9 to 98.6% with the mug, n=12 000). The gear
+check caught it. Now the first hit on a bug whose type is known always does 1 more,
+and a call is a way to claim that early. With that rule the deadline went from 11 to
+10 days.
+
+What it does to the choices, n=5 000. A turn is "close" if the best and second-best
+option are less than 0.35 days apart, and "tied" if several are exactly as good:
+
+| player | rules | win | obvious | tied | close |
+| --- | --- | --- | --- | --- | --- |
+| lay-expert | today's game | 73.7 | 49.6 | 40.0 | 10.4 |
+| lay-expert | daily rules | 62.6 | 25.7 | 19.1 | **55.2** |
+| coder-expert | today's game | 93.7 | 74.2 | 24.6 | 1.2 |
+| coder-expert | daily rules | 91.8 | 40.8 | 25.5 | **33.7** |
+
+Calling or not calling the same command counts as two options there. Counting every
+command once gives 64.7 and 58.9% close (n=3 000), so that is not where it comes
+from. Most of it is today's command: without calls 63.2% is close, without the
+morning 40.5%.
+
+A lay-expert calls 47% of the commands that could be called and is right 83% of the
+time. (The n=20 000 gate is still being measured.)
+
+`--daily --gear-curve`, win %, every piece helps everybody:
+
+(Still being measured.)
+
+All six are owned after 6.8 to 8.5 runs (500 careers), as in today's game.
+
+**Checked by** `tests/daily.cpp`: what a boost and a call do press by press; dealt
+runs played along the promised best line finish on exactly that day; a second search
+that only plays the game finds no board that clears sooner; and random play, sense
+or not, never beats the best line without a hack and never wins a run called lost.
+
+**What to watch.** It is harder than today's game for a player without the
+knowledge (63 against 74%). "Close" is what a perfect calculator sees: whether
+people enjoy weighing it, or find a new favourite every morning annoying, needs
+people. And there is more to read on the first screen.
+
 ## Current baseline (before iteration 14) — deadline 12, telegraphs on, cap 2, bug stakes vary, escalation rate varies (n = 20 000)
 
 The table below was measured on the 18-bug pool. Win rates for the 36-bug pool

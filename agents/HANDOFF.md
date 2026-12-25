@@ -30,6 +30,10 @@ Start here in a new session, then read `PLAN.md` and `program.md`.
 - Iteration 19: Eval Points and six pieces of permanent gear (`G`, `--gear MASK`
   on the game and the sim), in today's game only. Runs are dealt without the
   gear. `play/` holds both pages; `make pages` rebuilds them.
+- Iteration 20: the daily rules (`dailyConfig()`, settings row 7, `--daily` on the
+  game, the sim, codam-play and solve): one command does 1 more each day, and a bug
+  can be called with `C`. Off by default, own record (`daily-` prefix), own planner
+  (`daily.*`) and proof (`tests/daily.cpp`). The user still has to choose.
 
 ## Next steps
 1. Verifier: update `tests/web/run.mjs` for the new layout using

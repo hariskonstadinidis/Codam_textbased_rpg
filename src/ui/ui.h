@@ -64,6 +64,8 @@ struct Ui {
 	int  gearPos   = 0; // the item selected in the gear locker
 	std::string gearSays; // what the last purchase or change did
 	int  gearForced = -1; // --gear: this loadout, whatever the save says
+	int  deadlineForced = 0; // --deadline
+	bool sure      = false; // daily rules: the next command calls the bug's type
 	bool tips      = false; // the terminal explains its commands
 	int  lockedFolder = 0; // the milestone just refused, 0 for none
 
@@ -174,7 +176,36 @@ struct Ui {
 		skipReveal();
 	}
 
+	// The next command would be a call (daily rules).
+	bool calling() const { return sure && game.canCall(targetBug); }
+	// What a hit with command `t` does now, on the bug aimed at.
+	int power(int t) const {
+		const bool known = game.knownFirst(targetBug) && bugDef(game.encounter().bugs[targetBug].def).category == t;
+		return game.progressFor(t) + (known || (calling() && game.canCall(targetBug, t)) ? cfg.callPay : 0);
+	}
+
+	// Follows the switch in the settings.  Each set of rules has a record of its
+	// own, gear included: a score only means something against its own rules.
+	bool rulesDiffer() const { return !cfg.newCombat && cfg.dailyBoost != set.daily; }
+	void takeRules() {
+		if (!rulesDiffer()) return;
+		cfg = set.daily ? dailyConfig() : Config();
+		if (deadlineForced) cfg.milestoneDeadline = deadlineForced;
+		loadSave(loginBuf.empty() ? "student" : loginBuf, rec, saveGame());
+	}
+	void switchRules() {
+		if (cfg.newCombat) return;
+		set.daily = !set.daily;
+		set.store();
+		if (game.phase() != PHASE_MILESTONE_START) return; // from the next run on
+		takeRules();
+		game.startRun(loginBuf, seed, cfg, loadout());
+		game.dismissBoot();
+		skipReveal();
+	}
+
 	void startRun() {
+		takeRules();
 		game.startRun(loginBuf, seed, cfg, loadout());
 		logShown_ = 0;
 		revealCol_ = 0;
@@ -206,7 +237,7 @@ struct Ui {
 		if (game.day() != before) bump(a.kind == ACT_COMMAND ? 3.0f : 5.0f);
 		if (game.phase() == PHASE_BLACKHOLE) bump(14.0f);
 		lockedFolder = 0;
-		tips = false;
+		tips = sure = false;
 		if (a.kind == ACT_SELECT_PROJECT) { // a new board: aim at a bug that can be worked on
 			zoom_ = still() ? 0.0f : 1.0f;
 			zoomFrom = cards[a.project];
@@ -227,8 +258,8 @@ struct Ui {
 		return -1;
 	}
 
-	// The new combat keeps its own record: its scores are commands, not days.
-	const char *saveGame() const { return cfg.newCombat ? kNewCombat : ""; }
+	// Every set of rules keeps its own record.
+	const char *saveGame() const { return cfg.newCombat ? kNewCombat : cfg.dailyBoost ? kDaily : ""; }
 
 	void finishRunIntoSave() {
 		outcome = applyRun(rec, game.record());

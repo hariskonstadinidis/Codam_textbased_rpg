@@ -44,6 +44,7 @@ You never type a command — commands are buttons, the terminal is for output.
 | `1` `2` | aim at a bug |
 | `V` `G` `S` | run valgrind / gdb / strace at it |
 | `D` | dirty hack, when a bug has one progress to go |
+| `C` | "I'm sure", before a command (daily rules only) |
 | `E` | book the evaluation |
 | `space` | skip the typewriter |
 | `M` | reduce motion (shake, scanlines, typing) |
@@ -99,6 +100,20 @@ piece on; it can be taken off again for a harder run. Gear never changes what a
 run deals, only what you bring to it. Points and gear are kept per login. The
 separate version below has neither.
 
+## The daily rules
+
+A switch in the settings (`7`), off at first, or `./codam --daily`. The same game
+with two more things to weigh, a bug that needs 1 more progress, and 10 days:
+
+- **Every day one command does 1 more.** Which one is on the screen before you
+  choose, and settled when the run is dealt. Nobody knows tomorrow's.
+- **Know what a bug is before its first hit, and that hit does 1 more.** If its
+  type is on the screen that happens by itself. If it is not, but you are sure,
+  press `C` and then the command. If you are wrong the bug needs 1 more.
+
+The switch counts from the next run on. These runs have a record and gear of their
+own. Why, and what it measures: iteration 20 in [TUNING.md](TUNING.md).
+
 ## Who it is for
 
 **You do not need to know what valgrind is.** Half of the symptoms are written in
@@ -136,6 +151,7 @@ src/core/     the whole game, with no idea a screen exists
   types.h       flat structs: bugs, projects, skills, encounter state
   content.cpp   the bugs, the projects, the voices, the fake tool output
   engine.cpp    the rules
+  daily.*       the daily rules, and their best possible run
   combat.*      the rules of the new combat; engine_combat.cpp puts them on screen
 src/ui/
   cellgrid.*    the one drawing primitive: a grid of glyph + brightness
@@ -159,6 +175,7 @@ interesting ones as flags so you can re-measure before committing to a change:
 ./codam-sim --deadline 12 --telegraphs 0 --bugs 3 --no-lv3 --no-hints
 ./codam-sim --gear 0x07       # with the first three pieces of gear; --gear-curve for all,
                                # --gear-career for how many runs it takes to buy them
+./codam-sim --daily           # the daily rules; --call-pay, --call-cost, --extra-health, --no-calls, --no-boost
 ./codam-sim --dump 7          # what seed 7 actually deals
 ./codam --seed 7 --script '21gsse321gse111gve' --report
 ```

@@ -96,7 +96,7 @@ struct BugTraits {
 
 inline BugTraits writtenTraits(const Config &cfg, const BugDefinition &bd) {
 	BugTraits t;
-	t.need = bd.baseNeed > 0 ? bd.baseNeed : cfg.progressToFix;
+	t.need = (bd.baseNeed > 0 ? bd.baseNeed : cfg.progressToFix) + cfg.extraHealth;
 	if (bd.escalates) t.rate = bd.escalationRate > 0 ? bd.escalationRate : cfg.escalationRate;
 	return t;
 }
@@ -152,6 +152,8 @@ struct BugState {
 	BugTraits traits;        // dealt at the start of the run
 	int  progress  = 0;
 	int  extra     = 0;      // extra progress this bug has grown to need
+	int  misread   = 0;      // and what wrong calls added (daily rules)
+	bool hit       = false;  // a command has worked on it (daily rules)
 	bool fixed     = false;
 	bool hacked    = false;  // fixed, but only as far as nobody reads the code
 	bool revealed  = false;  // player knows the category for certain
@@ -173,6 +175,7 @@ struct EncounterState {
 	int      commandsRun   = 0;   // zero when EVALUATE is pressed => the -42 gag
 	int      wrongCommands = 0;   // zero at pass => 125/125
 	int      daysSpent     = 0;
+	int      startDay      = 0;
 	bool     freeMissUsed  = false; // Second Monitor: spent in this project
 	bool     passed        = false;
 	int      grade         = 0;
@@ -208,6 +211,8 @@ struct RunRecord {
 	int         stolen      = 0;     // new combat: commands taken by attacks
 	int         spreadWork  = 0;     // extra work from bugs left to spread
 	int         bonusParts  = 0;
+	int         calls       = 0;     // daily rules: types called, and called right
+	int         callsRight  = 0;
 	int         hacks       = 0;
 	int         hacksCaught = 0;
 	int         bugsFixed   = 0;     // for real, the bonus part's too
@@ -250,6 +255,7 @@ struct Action {
 	int        bug   = 0;
 	int        project = 0;
 	int        skill = 0;
+	bool       call  = false; // ACT_COMMAND: sure that this is the one
 };
 
 } // namespace codam

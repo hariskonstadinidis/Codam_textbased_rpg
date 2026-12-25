@@ -1,5 +1,5 @@
 // Prints the keys that win a given seed, for driving a real front end:
-//   solve SEED [--bonus | --new-combat]   ->  "<skill> <days> k k k ..."
+//   solve SEED [--bonus | --new-combat | --daily]   ->  "<skill> <days> k k k ..."
 // With --bonus it also does the first project's bonus part.
 // Keys are the ones the game reads after "pick your first project".
 
@@ -47,7 +47,34 @@ static int newCombat(uint64_t seed) {
 	return 0;
 }
 
+// The daily rules: the engine's own best line.  "c" says sure before a command.
+static int daily(uint64_t seed) {
+	Game g;
+	g.startRun("jdoe", seed, dailyConfig());
+	g.dismissBoot();
+	g.beginMilestone();
+	std::string keys;
+	while (!g.runOver()) {
+		const Action a = g.perfectDaily();
+		int slot = 0;
+		for (int c = 0; a.kind == ACT_UPGRADE && c < a.skill; ++c) slot += g.stats().level[c] < g.config().maxLevel;
+		for (int p : g.projectsRemaining()) if (a.kind == ACT_SELECT_PROJECT && p < a.project) ++slot;
+		if (a.kind == ACT_COMMAND)
+			keys += " " + std::to_string(a.bug + 1) + (a.call ? " c " : " ") + std::string(1, "vgs"[a.tool]);
+		else keys += a.kind == ACT_EVALUATE ? " e" : " " + std::to_string(slot + 1);
+		if (!g.apply(a)) break;
+	}
+	if (!g.record().cleared) {
+		std::fprintf(stderr, "seed %llu cannot be won\n", static_cast<unsigned long long>(seed));
+		return 1;
+	}
+	std::printf("%d %d%s\n", g.startingSkill(), g.record().days, keys.c_str());
+	return 0;
+}
+
 int main(int argc, char **argv) {
+	for (int i = 1; i < argc; ++i)
+		if (std::string(argv[i]) == "--daily") return daily(std::strtoull(argv[1], nullptr, 10));
 	for (int i = 1; i < argc; ++i)
 		if (std::string(argv[i]) == "--new-combat") return newCombat(std::strtoull(argv[1], nullptr, 10));
 	const uint64_t seed = argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 1;
