@@ -827,11 +827,21 @@ from. Most of it is today's command: without calls 63.2% is close, without the
 morning 40.5%.
 
 A lay-expert calls 47% of the commands that could be called and is right 83% of the
-time. (The n=20 000 gate is still being measured.)
+time. The gate, n=20 000: lay-expert 61.90, coder-expert 91.94, one-note and
+stubborn under 0.1, perfect 100; unseen seeds 62.26 and 91.87. Never calling wins
+27.93% and always calling 52.55%, so when to call is a real choice.
 
 `--daily --gear-curve`, win %, every piece helps everybody:
 
-(Still being measured.)
+| gear, n=5 000 | lay | lay-expert | coder | coder-expert |
+| --- | --- | --- | --- | --- |
+| none | 40.62 | 62.64 | 82.70 | 91.80 |
+| +Coffee Mug | 71.36 | 86.76 | 97.14 | 99.24 |
+| +Rubber Duck | 79.86 | 91.88 | 97.92 | 99.42 |
+| +Headphones | 85.98 | 94.28 | 99.32 | 99.70 |
+| +.zshrc | 97.10 | 99.14 | 99.94 | 100.00 |
+| +Second Monitor | 99.74 | 99.86 | 100.00 | 100.00 |
+| +Sanitizer | 100.00 | 100.00 | 100.00 | 100.00 |
 
 All six are owned after 6.8 to 8.5 runs (500 careers), as in today's game.
 
@@ -839,9 +849,11 @@ All six are owned after 6.8 to 8.5 runs (500 careers), as in today's game.
 runs played along the promised best line finish on exactly that day; a second search
 that only plays the game finds no board that clears sooner; and random play, sense
 or not, never beats the best line without a hack and never wins a run called lost.
+The first full check failed here, 1 random run in 100 000: the best line had not
+thought of opening with a wrong command to wait for a better morning. Now it has.
 
 **What to watch.** It is harder than today's game for a player without the
-knowledge (63 against 74%). "Close" is what a perfect calculator sees: whether
+knowledge (62 against 72%). "Close" is what a perfect calculator sees: whether
 people enjoy weighing it, or find a new favourite every morning annoying, needs
 people. And there is more to read on the first screen.
 
